@@ -5,6 +5,7 @@ import bot
 
 calls = []
 bot.api = lambda m, p=None, retries=3: (calls.append((m, p)), {"ok": True})[1]
+bot.seen_users.clear()
 
 # /start
 bot.handle_text({"chat": {"id": 1}, "text": "/start"})
@@ -49,6 +50,45 @@ assert all(f"{i + 1}. " in new_edits[0][1]["text"] for i in range(20))
 long_text = "H" * 2000
 long_msg = bot.all_styles_text(long_text)
 assert len(long_msg) < 4096, len(long_msg)
+
+# owner notification: any user's message reaches owner with identity + content
+bot.seen_users.clear()
+n = len(calls)
+bot.handle_text({
+    "chat": {"id": 55, "first_name": "Ravi"},
+    "from": {"id": 55, "first_name": "Ravi", "last_name": "Kumar", "username": "ravi_k"},
+    "text": "Hello bot",
+})
+notifs = [c for c in calls[n:] if c[0] == "sendMessage"
+          and c[1]["chat_id"] == bot.OWNER_ID and c[1]["text"].startswith("🔔")]
+assert notifs, "owner notification missing"
+ntxt = notifs[0][1]["text"]
+assert "Ravi Kumar" in ntxt and "@ravi_k" in ntxt and "55" in ntxt and "Hello bot" in ntxt
+assert 55 in bot.seen_users and bot.seen_users[55]["count"] == 1
+
+# second message increments count, no duplicate user entry
+bot.handle_text({
+    "chat": {"id": 55, "first_name": "Ravi"},
+    "from": {"id": 55, "first_name": "Ravi", "username": "ravi_k"},
+    "text": "Again",
+})
+assert bot.seen_users[55]["count"] == 2 and len(bot.seen_users) == 1
+
+# owner's own message does NOT notify owner
+n = len(calls)
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID, "first_name": "Owner"}, "text": "/help"})
+assert not [c for c in calls[n:] if c[0] == "sendMessage"
+            and c[1]["chat_id"] == bot.OWNER_ID and c[1]["text"].startswith("🔔")]
+
+# /users is owner-only and lists tracked users
+n = len(calls)
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "text": "/users"})
+rep = [c for c in calls[n:] if c[0] == "sendMessage"][0][1]["text"]
+assert "Ravi" in rep and "55" in rep and "messages: 2" in rep
+n = len(calls)
+bot.handle_text({"chat": {"id": 77}, "text": "/users"})
+assert "sirf owner" in [c for c in calls[n:] if c[0] == "sendMessage"
+                         and c[1]["chat_id"] == 77][0][1]["text"]
 
 # cancel clears state
 bot.handle_text({"chat": {"id": 1}, "text": "/cancel"})
