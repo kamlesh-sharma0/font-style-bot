@@ -10,33 +10,45 @@ bot.api = lambda m, p=None, retries=3: (calls.append((m, p)), {"ok": True})[1]
 bot.handle_text({"chat": {"id": 1}, "text": "/start"})
 assert calls[-1][0] == "sendMessage" and "Font Style Bot" in calls[-1][1]["text"]
 
-# plain text
+# plain text -> ALL 20 styles in ONE message
 bot.handle_text({"chat": {"id": 1}, "text": "Hello"})
 assert bot.user_texts[1] == "Hello"
 msgs = [c for c in calls if c[0] == "sendMessage"]
-kb = json.loads(msgs[-1][1]["reply_markup"])
-assert len(kb["inline_keyboard"]) == 7
+last = msgs[-1][1]
+kb = json.loads(last["reply_markup"])
+for i in range(20):
+    assert f"{i + 1}. {bot.fonts.STYLES[i][0]}" in last["text"], f"style {i} missing"
+assert len(kb["inline_keyboard"]) == 11  # 10 rows x 2 styles + nav row
 assert kb["inline_keyboard"][0][0]["callback_data"] == "s:0"
+assert kb["inline_keyboard"][0][1]["callback_data"] == "s:1"
 
-# tap a style -> standalone message
+# tap a style -> standalone message with full text
 n = len(calls)
 bot.handle_callback({"id": "cb1", "data": "s:3",
                      "message": {"chat": {"id": 1}, "message_id": 10}})
 out = [c for c in calls[n:] if c[0] == "sendMessage"][0][1]["text"]
 assert out == bot.fonts.STYLES[3][1]("Hello")
 
-# next page -> editMessageText
+# legacy page callback still works
 n = len(calls)
 bot.handle_callback({"id": "cb2", "data": "p:1",
                      "message": {"chat": {"id": 1}, "message_id": 10}})
 edits = [c for c in calls[n:] if c[0] == "editMessageText"]
 assert edits and "6." in edits[0][1]["text"]
 
-# all -> 20 messages
+# "all" now edits into a single consolidated message (no 20-message flood)
 n = len(calls)
 bot.handle_callback({"id": "cb3", "data": "all",
                      "message": {"chat": {"id": 1}, "message_id": 10}})
-assert sum(1 for c in calls[n:] if c[0] == "sendMessage") == 20
+new_msgs = [c for c in calls[n:] if c[0] == "sendMessage"]
+new_edits = [c for c in calls[n:] if c[0] == "editMessageText"]
+assert len(new_msgs) == 0 and len(new_edits) == 1
+assert all(f"{i + 1}. " in new_edits[0][1]["text"] for i in range(20))
+
+# long text stays under Telegram's 4096-char limit
+long_text = "H" * 2000
+long_msg = bot.all_styles_text(long_text)
+assert len(long_msg) < 4096, len(long_msg)
 
 # cancel clears state
 bot.handle_text({"chat": {"id": 1}, "text": "/cancel"})
