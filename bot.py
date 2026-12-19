@@ -206,7 +206,7 @@ def page_keyboard(page: int, total_pages: int):
     rows.append(nav)
     rows.append([
         {"text": "🔄 New text", "callback_data": "new"},
-        {"text": "ℹ️ Help", "callback_data": "help"},
+        {"text": "👤 Owner", "callback_data": "owner"},
     ])
     return inline(rows)
 
@@ -215,6 +215,7 @@ def back_keyboard(_page: int = 0, is_owner=False):
     rows = [[
         {"text": "◀ Saare fonts", "callback_data": "all"},
         {"text": "🔄 New text", "callback_data": "new"},
+        {"text": "👤 Owner", "callback_data": "owner"},
     ]]
     if is_owner:
         rows.append([{"text": "✏️ Edit text", "callback_data": "edit:menu"}])
@@ -224,7 +225,7 @@ def back_keyboard(_page: int = 0, is_owner=False):
 # ---------------------------------------------------------------------------
 # Message builders
 # ---------------------------------------------------------------------------
-# Welcome/help/about/no_text/unknown ab owner-edit texts hain (text_editor.py)
+# Welcome/owner/no_text/unknown ab owner-edit texts hain (text_editor.py)
 # aur HTML parse_mode se bheje jate hain taaki Premium emoji render ho.
 
 
@@ -263,7 +264,7 @@ def all_keyboard(is_owner=False):
         rows.append(row)
     rows.append([
         {"text": "🔄 New text", "callback_data": "new"},
-        {"text": "ℹ️ Help", "callback_data": "help"},
+        {"text": "👤 Owner", "callback_data": "owner"},
     ])
     if is_owner:
         rows.append([{"text": "✏️ Edit text (Premium emoji)", "callback_data": "edit:menu"}])
@@ -290,8 +291,7 @@ def send_page(chat_id, page, message_id=None, parse_mode="Markdown"):
 # ---------------------------------------------------------------------------
 SLOT_LABELS = {
     "welcome": "Welcome (/start)",
-    "help": "Help (/help)",
-    "about": "About (/about)",
+    "owner": "Owner (/owner)",
     "no_text": "Text na bheje par reply",
     "unknown": "Samajh na aaye par reply",
 }
@@ -376,9 +376,10 @@ def handle_text(msg: dict):
 
     if text.startswith("/"):
         cmd = text.split()[0].split("@")[0].lower()
-        if cmd in ("/start", "/help", "/about"):
-            slot = {"/start": "welcome", "/help": "help", "/about": "about"}[cmd]
-            send_message(chat_id, editor.get_text(slot, name=who, chat_id=chat_id), parse_mode="HTML")
+        if cmd == "/start":
+            send_message(chat_id, editor.get_text("welcome", name=who, chat_id=chat_id), parse_mode="HTML")
+        elif cmd == "/owner":
+            send_message(chat_id, editor.get_text("owner", owner_id=OWNER_ID), parse_mode="HTML")
         elif cmd == "/styles":
             user_texts[chat_id] = "Aa gaya bhai"
             send_all(chat_id, user_texts[chat_id], is_owner=is_owner)
@@ -403,10 +404,6 @@ def handle_text(msg: dict):
                 send_message(chat_id, users_report())
             else:
                 send_message(chat_id, "Ye command sirf owner ke liye hai.")
-        elif cmd == "/cancel":
-            user_texts.pop(chat_id, None)
-            pending_edit.pop(chat_id, None)
-            send_message(chat_id, "✅ Cleared. Naya text bhejo.", parse_mode="HTML")
         else:
             send_message(chat_id, editor.get_text("unknown", name=who, chat_id=chat_id), parse_mode="HTML")
         return
@@ -471,8 +468,8 @@ def handle_callback(cb: dict):
     elif data == "new":
         user_texts.pop(chat_id, None)
         edit_message(chat_id, message_id, "✍️ Naya text bhejo.", parse_mode="HTML")
-    elif data == "help":
-        send_message(chat_id, editor.get_text("help", chat_id=chat_id), parse_mode="HTML")
+    elif data == "owner":
+        send_message(chat_id, editor.get_text("owner", owner_id=OWNER_ID), parse_mode="HTML")
 
 
 def handle_update(update: dict):
