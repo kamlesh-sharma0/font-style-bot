@@ -28,6 +28,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
+import db
 import fonts
 import text_editor as editor
 
@@ -166,6 +167,7 @@ def record_and_notify(msg: dict):
     rec["username"] = username or rec.get("username", "")
     rec["count"] += 1
     rec["last"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+    db.save_user(chat_id, name, username, rec["count"], rec["last"])
 
     text = msg.get("text") or ""
     if not text:
@@ -188,9 +190,14 @@ def record_and_notify(msg: dict):
 
 
 def users_report() -> str:
+    eds = editor.get_editors()
+    head = (
+        f"📊 Total users: {db.user_count() if db.enabled() else len(seen_users)}\n"
+        f"✏️ Total editors: {len(eds)}"
+    )
     if not seen_users:
-        return "👥 Abhi koi user nahi mila."
-    lines = [f"👥 Bot users ({len(seen_users)})\n"]
+        return head + "\n\n👥 Abhi koi user nahi mila."
+    lines = [head, "", "👥 Users (messages ke hisaab se):"]
     for i, (cid, rec) in enumerate(sorted(seen_users.items(), key=lambda kv: -kv[1]["count"]), 1):
         u = f" (@{rec['username']})" if rec.get("username") else ""
         lines.append(f"{i}. {rec['name']}{u}\n   ID: {cid} | messages: {rec['count']} | last: {rec['last']}")
@@ -349,17 +356,15 @@ def edit_prompt(chat_id, slot):
     return send_message(chat_id, txt, {"force_reply": True, "selective": True}, parse_mode="HTML")
 
 
-def edit_preview(chat_id, slot, saved=True):
+def edit_preview(chat_id, slot):
     preview = editor.get_text(slot)
     if len(preview) > 2500:
         preview = preview[:2500] + "…"
     kb = inline([
-        [{"text": "↩️ Default", "callback_data": f"editreset:{slot}"}],
         [{"text": "◀ Edit menu", "callback_data": "edit:menu"}],
         [{"text": "◀ Saare fonts", "callback_data": "all"}],
     ])
-    head = "✅ Saved (preview):\n\n" if saved else "↩️ Default par reset ho gaya (preview):\n\n"
-    return send_message(chat_id, head + preview, kb, parse_mode="HTML")
+    return send_message(chat_id, "✅ Saved (preview):\n\n" + preview, kb, parse_mode="HTML")
 
 
 def editors_report() -> str:
@@ -476,17 +481,6 @@ def handle_text(msg: dict):
                 edit_menu(chat_id, is_owner=is_owner)
             else:
                 deny(chat_id)
-        elif cmd == "/editreset":
-            if editor_access:
-                parts = text.split()
-                slot = parts[1] if len(parts) > 1 else ""
-                if slot in editor.SLOTS:
-                    editor.reset_text(slot)
-                    edit_preview(chat_id, slot, saved=False)
-                else:
-                    send_message(chat_id, "Slot galat. /edit se menu dekho.", parse_mode="HTML")
-            else:
-                deny(chat_id)
         elif cmd in ("/addeditor", "/deleditor", "/editors"):
             if not is_owner:
                 deny(chat_id)
@@ -536,11 +530,6 @@ def handle_callback(cb: dict):
             return
         if data == "edit:menu":
             edit_menu(chat_id, message_id=message_id, is_owner=is_owner)
-        elif data.startswith("editreset:"):
-            slot = data.split(":", 1)[1]
-            if slot in editor.SLOTS:
-                editor.reset_text(slot)
-                edit_preview(chat_id, slot, saved=False)
         elif data.startswith("edit:"):
             slot = data.split(":", 1)[1]
             if slot in editor.SLOTS:
@@ -655,6 +644,13 @@ def main():
     else:
         log.error("getMe failed: %s", me.get("description"))
         sys.exit(1)
+
+    try:
+        db.init()
+        seen_users.update(db.get_users())
+        log.info("DB loaded: %d users, %d editors", len(seen_users), len(editor.get_editors()))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("DB unavailable, local fallback: %s", exc)
 
     start_health_server()
     log.info("Polling started...")
