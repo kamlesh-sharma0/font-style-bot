@@ -97,8 +97,9 @@ start = [c for c in calls[n:] if c[0] == "sendMessage" and c[1]["chat_id"] == 55
 assert start["text"] == saved and start.get("parse_mode") == "HTML"
 
 # reset to default
+# /editreset ab maujood nahi - aam unknown reply milta hai
 bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/editreset welcome"})
-assert editor.get_text("welcome") == editor.DEFAULT_TEXTS["welcome"]
+assert "Samajh nahi aaya" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
 
 # --- owner-only editor management ------------------------------------------
 bot.handle_text({"chat": {"id": 777}, "from": {"id": 777}, "text": "/edit"})
