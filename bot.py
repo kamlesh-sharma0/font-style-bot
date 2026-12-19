@@ -52,8 +52,10 @@ log = logging.getLogger("fontbot")
 user_texts: dict[int, str] = {}
 # chat_id -> {name, username, count, last} - "kaun kaun bot use karta hai"
 seen_users: dict[int, dict] = {}
-# owner ke liye pending edit slot (force-reply ke baad text yahin aata hai)
+# owner ke liye pending flows (force-reply ke baad yahin aata hai)
 pending_edit: dict[int, str] = {}
+pending_add: set[int] = set()
+pending_del: set[int] = set()
 
 
 def can_edit(chat_id) -> bool:
@@ -433,6 +435,16 @@ def handle_text(msg: dict):
     log.info("text from %s: %r", chat_id, text[:60])
     record_and_notify(msg)
 
+    # Owner ke add/remove-editor force-reply flows sabse pehle
+    if chat_id in pending_add:
+        pending_add.discard(chat_id)
+        add_editor_flow(chat_id, text)
+        return
+    if chat_id in pending_del:
+        pending_del.discard(chat_id)
+        remove_editor_flow(chat_id, text)
+        return
+
     # Owner/editor ka edit reply (force-reply ke baad) sabse pehle handle karo
     if can_edit(chat_id) and chat_id in pending_edit:
         handle_edit_reply(msg)
@@ -538,9 +550,22 @@ def handle_callback(cb: dict):
         if data == "owner:list":
             send_message(chat_id, editors_report(), parse_mode="HTML")
         elif data == "owner:add":
-            send_message(chat_id, "Add karne ke liye bhejo: <code>/addeditor 123456789</code> ya <code>/addeditor @username</code>", parse_mode="HTML")
+            pending_add.add(chat_id)
+            send_message(
+                chat_id,
+                "➕ Naye editor ka <b>ID ya @username</b> bhejo.\n"
+                "ID tumhe notification me milta hai (🆔 ID: ...).",
+                {"force_reply": True, "selective": True},
+                parse_mode="HTML",
+            )
         elif data == "owner:del":
-            send_message(chat_id, "Remove karne ke liye bhejo: <code>/deleditor 123456789</code>", parse_mode="HTML")
+            pending_del.add(chat_id)
+            send_message(
+                chat_id,
+                "➖ Hataane wale editor ka <b>ID ya @username</b> bhejo.",
+                {"force_reply": True, "selective": True},
+                parse_mode="HTML",
+            )
         return
 
     text = user_texts.get(chat_id)
