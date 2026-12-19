@@ -57,8 +57,11 @@ seen_users: dict[int, dict] = {}
 pending_edit: dict[int, str] = {}
 pending_add: set[int] = set()
 pending_del: set[int] = set()
+pending_broadcast: set[int] = set()
 # bot ki bheji gayi messages -> reply karke wahi edit karne ke liye
 tracked_msgs: dict[int, dict] = {}
+# user ki aayi messages -> reply karke sirf usi user ko bhejne ke liye
+incoming_msgs: dict[int, int] = {}
 
 
 def can_edit(chat_id) -> bool:
@@ -85,6 +88,7 @@ OWNER_CMDS = PUBLIC_CMDS + [
     {"command": "editors", "description": "Editors list"},
     {"command": "addeditor", "description": "Naya editor add karo"},
     {"command": "deleditor", "description": "Editor hatao"},
+    {"command": "broadcast", "description": "Sab users ko message bhejo"},
 ]
 EDITOR_CMDS = PUBLIC_CMDS + [
     {"command": "edit", "description": "Edit bot texts"},
@@ -489,6 +493,57 @@ def handle_edit_reply(msg):
 
 
 # ---------------------------------------------------------------------------
+# Broadcast / private reply helpers
+# ---------------------------------------------------------------------------
+def all_recipients() -> list[int]:
+    ids = set(db.get_users().keys()) if db.enabled() else set(seen_users.keys())
+    ids |= {e["id"] for e in editor.get_editors()}
+    ids.discard(OWNER_ID)
+    return sorted(ids)
+
+
+def broadcast_to_all(html_text: str, sender_chat: int):
+    ids = all_recipients()
+    ok = fail = 0
+    for uid in ids:
+        res = send_message(uid, html_text, parse_mode="HTML")
+        if res.get("ok"):
+            ok += 1
+        else:
+            fail += 1
+            log.warning("broadcast failed for %s", uid)
+        time.sleep(0.05)  # Telegram flood control se bachne ke liye
+    send_message(
+        sender_chat,
+        f"📢 Broadcast done — ✅ {ok} sent, ❌ {fail} failed (total {len(ids)} users).",
+        parse_mode="HTML",
+    )
+    log.info("broadcast by %s: %d ok / %d failed", sender_chat, ok, fail)
+
+
+def handle_reply_to_user(msg: dict) -> bool:
+    """Owner/editor user ki message ko reply kare to sirf usi user ko DM jayega."""
+    repl = msg.get("reply_to_message") or {}
+    target = incoming_msgs.get(repl.get("message_id"))
+    if not target:
+        return False
+    chat_id = msg["chat"]["id"]
+    if not can_edit(chat_id) or target == chat_id or target == OWNER_ID:
+        return False
+    raw = (msg.get("text") or "").strip()
+    if not raw:
+        return False
+    html_text = editor.entities_to_html(msg.get("text"), msg.get("entities") or [])
+    res = send_message(target, html_text, parse_mode="HTML")
+    if res.get("ok"):
+        send_message(chat_id, f"✅ Reply bhej diya gaya: <code>{target}</code>", parse_mode="HTML")
+    else:
+        send_message(chat_id, "❌ Reply nahi bhej paaya.", parse_mode="HTML")
+    log.info("private reply %s -> %s", chat_id, target)
+    return True
+
+
+# ---------------------------------------------------------------------------
 # Handlers
 # ---------------------------------------------------------------------------
 def handle_reply_edit(msg: dict) -> bool:
@@ -523,10 +578,23 @@ def handle_text(msg: dict):
     if not text:
         return
     log.info("text from %s: %r", chat_id, text[:60])
+    if msg.get("message_id"):
+        incoming_msgs[msg["message_id"]] = chat_id
     record_and_notify(msg)
 
-    # Bot message ko reply karke wahi edit (sabse pehle)
+    # User ki message ko reply karke sirf usi user ko DM
+    if msg.get("reply_to_message") and handle_reply_to_user(msg):
+        return
+    # Bot message ko reply karke wahi edit
     if msg.get("reply_to_message") and handle_reply_edit(msg):
+        return
+
+    # Broadcast force-reply flow
+    if chat_id in pending_broadcast:
+        pending_broadcast.discard(chat_id)
+        broadcast_to_all(
+            editor.entities_to_html(text, msg.get("entities") or []), chat_id
+        )
         return
 
     # Owner ke add/remove-editor force-reply flows sabse pehle
@@ -581,6 +649,23 @@ def handle_text(msg: dict):
                 send_message(chat_id, users_report())
             else:
                 deny(chat_id)
+        elif cmd == "/broadcast":
+            if not is_owner:
+                deny(chat_id)
+            else:
+                parts = text.split(maxsplit=1)
+                if len(parts) > 1 and parts[1].strip():
+                    # command ke saath entity offsets shift ho jate hain, isliye yahan plain
+                    broadcast_to_all(html.escape(parts[1].strip()), chat_id)
+                else:
+                    pending_broadcast.add(chat_id)
+                    send_message(
+                        chat_id,
+                        f"📢 Broadcast — {len(all_recipients())} users ko message bhejna hai. "
+                        "Jo message bhejna hai wo likho (Premium emoji ke saath).",
+                        {"force_reply": True, "selective": True},
+                        parse_mode="HTML",
+                    )
         else:
             send_message(chat_id, editor.get_text("unknown", name=who, chat_id=chat_id), parse_mode="HTML", slot="unknown")
         return
@@ -676,6 +761,8 @@ def handle_callback(cb: dict):
 def handle_update(update: dict):
     if "message" in update:
         msg = update["message"]
+        if msg.get("message_id"):
+            incoming_msgs[msg["message_id"]] = msg["chat"]["id"]
         if "text" in msg:
             handle_text(msg)
         else:
