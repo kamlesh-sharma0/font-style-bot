@@ -99,8 +99,14 @@ assert editor.get_text("welcome") == editor.DEFAULT_TEXTS["welcome"]
 bot.handle_text({"chat": {"id": 777}, "from": {"id": 777}, "text": "/edit"})
 assert "sirf owner" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
 
-bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/addeditor 777"})
-assert editor.is_editor(777)
+# button flow: ➕ Add editor -> force reply -> ID bhejo
+bot.handle_callback({"id": "cbadd", "data": "owner:add",
+                     "message": {"chat": {"id": bot.OWNER_ID}, "message_id": 90}})
+assert bot.OWNER_ID in bot.pending_add
+pr = [c for c in calls if c[0] == "sendMessage"][-1][1]
+assert json.loads(pr["reply_markup"]).get("force_reply") is True
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "777"})
+assert bot.OWNER_ID not in bot.pending_add and editor.is_editor(777)
 
 # added editor gets edit button + menu, but NO owner-management buttons
 n = len(calls)
@@ -115,8 +121,11 @@ assert "edit:welcome" in menu777 and "owner:add" not in menu777
 bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/editors"})
 assert "777" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
 
-bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/deleditor 777"})
-assert not editor.is_editor(777)
+bot.handle_callback({"id": "cbdel", "data": "owner:del",
+                     "message": {"chat": {"id": bot.OWNER_ID}, "message_id": 91}})
+assert bot.OWNER_ID in bot.pending_del
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "777"})
+assert bot.OWNER_ID not in bot.pending_del and not editor.is_editor(777)
 bot.handle_text({"chat": {"id": 777}, "from": {"id": 777}, "text": "/edit"})
 assert "sirf owner" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
 
