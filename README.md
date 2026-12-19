@@ -68,32 +68,44 @@ docker run -e TELEGRAM_BOT_TOKEN="..." -p 8000:8000 fontbot
 
 | Command | Kaam |
 |---|---|
-| `/start` | Welcome + intro |
-| `/styles` | Style catalogue dikhata hai |
-| `/owner` | **Sabko dikhta hai** — 👤 Owner button bhi, jisme owner ID aur contact link |
-| `/users` | **Owner only** — kaun-kaun bot use kar raha hai (name, username, ID, message count) |
-| `/edit` | **Owner only** — bot texts edit karo (Telegram Premium emoji ke saath) |
-| `/editreset <slot>` | **Owner only** — us slot ko default par wapas karo |
+| `/start` | Welcome + intro (sabko) |
+| `/styles` | Style catalogue (sabko) |
 
-## 👤 Owner option
+**Sirf owner (`8607810430`) ke chat me dikhte hain** (Telegram command scope se):
 
-Har user ke keyboard me **👤 Owner** button aur `/owner` command hota hai. Ye message
-sabko dikta hai aur isme owner ka Telegram ID (`8607810430`) aur contact link hota hai:
+| Command | Kaam |
+|---|---|
+| `/owner` | 👤 Owner info (@KAMLESHMODZZ + ID) |
+| `/users` | kaun-kaun bot use kar raha hai |
+| `/edit` | bot texts edit karo (Premium emoji ke saath) |
+| `/editreset <slot>` | slot ko default par wapas karo |
+| `/editors` | add kiye gaye editors ki list |
+| `/addeditor <id/@user>` | naya editor add karo |
+| `/deleditor <id/@user>` | editor hatao |
+
+> Baaki users ko na 👤 Owner button dikhta hai, na Edit/Users/Add-editor — aur na hi
+> ye commands unke menu me hote hain. Edited text ka preview bhi sirf editor ko jata hai.
+
+## 👤 Owner option (sirf owner ke liye)
+
+**👤 Owner** button aur `/owner` command sirf owner (`8607810430`) ko dikte hain.
+Isme owner ka username aur ID hota hai:
 
 ```
 👤 Owner
 
+📛 @KAMLESHMODZZ
 🆔 Telegram ID: 8607810430
-📩 Contact: Message owner
 ```
 
-Koi bhi user ispe tap karke owner se direct contact kar sakta hai. Ye text bhi `/edit`
-se (Premium emoji ke saath) badla ja sakta hai — slot: `owner`.
+Ye text bhi `/edit` se (Premium emoji ke saath) badla ja sakta hai — slot: `owner`.
 
 ## Owner-only text editor + Telegram Premium emoji ✏️
 
-Sirf owner (`OWNER_CHAT_ID`) ko keyboard me **✏️ Edit text (Premium emoji)** button
-dikhta hai — baaki users ko nahi. `/edit` bhi sirf owner kaam karega.
+Sirf owner (`OWNER_CHAT_ID`) ko keyboard me **✏️ Edit text** button dikhta hai —
+baaki users ko nahi. Owner chahe to `/addeditor <id/@username>` se kisi aur ko bhi
+edit access de sakta hai; us case me sirf us chosen user ko button dikhega.
+Owner ke alava kisi ko 👤 Owner / /users / add-editor buttons nahi dikte.
 
 **Flow:**
 1. `/edit` ya **✏️ Edit text** button dabao → editable slots ka menu:
@@ -112,9 +124,13 @@ dikhta hai — baaki users ko nahi. `/edit` bhi sirf owner kaam karega.
   overlapping entities skip ki jati hain taaki HTML valid rahe.
 - Placeholders available: `{name}`, `{chat_id}`.
 
-**Zaroori condition:** Telegram custom emoji tab dikhti hai jab **bot owner ke paas
-Telegram Premium** ho aur bot direct private/group chat me message bheje. Jin clients
-me support nahi hai wahan fallback emoji dikhega.
+**Zaroori condition (important):** Telegram ke rules according custom emoji sirf tab
+bheji ja sakti hai jab **bot owner ke paas Telegram Premium** ho (ya bot ke liye
+Fragment se extra username kharida gaya ho). Kisi dusre editor ke Premium se ye
+kaam **nahi** karega — bot message apne token se bhejta hai, isliye owner ka Premium
+zaroori hai. Aapke paas Premium nahi hai to custom emoji jagah fallback emoji dikhegi.
+Dusre ko edit access dene se sirf *text* badalne ki ijazat milti hai, emoji render nahi
+badalta. Sirf Unicode/fancy text hamesha kaam karega.
 
 **Storage:** `bot_texts.json` (app folder me). Render free tier par filesystem ephemeral
 hai → restart/redeploy par edits reset ho jate hain. Persistent chahiye to DB add karna hoga.
