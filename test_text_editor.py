@@ -8,7 +8,17 @@ import bot
 import text_editor as editor
 
 calls = []
-bot.api = lambda m, p=None, retries=3: (calls.append((m, p)), {"ok": True})[1]
+_counter = [0]
+
+
+def fake_api(m, p=None, retries=3):
+    calls.append((m, p))
+    _counter[0] += 1
+    return {"ok": True, "result": {"message_id": 2000 + _counter[0]}}
+
+
+bot.api = fake_api
+bot.tracked_msgs.clear()
 
 tmp = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
 tmp.close()
@@ -97,6 +107,29 @@ start = [c for c in calls[n:] if c[0] == "sendMessage" and c[1]["chat_id"] == 55
 assert start["text"] == saved and start.get("parse_mode") == "HTML"
 
 # reset to default
+# reply karke bot message ko wahi edit karo
+mid = 2345
+bot.tracked_msgs[mid] = {"chat_id": bot.OWNER_ID, "slot": "welcome"}
+n = len(calls)
+bot.handle_text({
+    "chat": {"id": bot.OWNER_ID},
+    "from": {"id": bot.OWNER_ID, "first_name": "Owner"},
+    "text": "Direct reply se naya welcome",
+    "reply_to_message": {"message_id": mid},
+})
+edits = [c for c in calls[n:] if c[0] == "editMessageText"]
+assert edits and edits[0][1]["message_id"] == mid
+assert "Direct reply" in edits[0][1]["text"]
+assert "Direct reply" in editor.get_text("welcome")
+
+# non-owner reply se edit nahi hota
+n = len(calls)
+bot.handle_text({
+    "chat": {"id": 55}, "from": {"id": 55}, "text": "hack",
+    "reply_to_message": {"message_id": mid},
+})
+assert not [c for c in calls[n:] if c[0] == "editMessageText"]
+
 # /editreset ab maujood nahi - aam unknown reply milta hai
 bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/editreset welcome"})
 assert "Samajh nahi aaya" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
@@ -126,6 +159,16 @@ assert "edit:welcome" in menu777 and "owner:add" not in menu777
 
 bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/editors"})
 assert "777" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
+
+# editor ko /edit command apne chat scope me milta hai
+n = len(calls)
+bot.apply_command_scopes()
+scoped = [json.loads(p["scope"])["chat_id"] for m, p in calls[n:] if m == "setMyCommands" and p.get("scope")]
+assert bot.OWNER_ID in scoped and 777 in scoped
+editor_cmd = [p for m, p in calls[n:] if m == "setMyCommands"
+              and p.get("scope") and json.loads(p["scope"])["chat_id"] == 777]
+assert any(c["command"] == "edit" for c in json.loads(editor_cmd[0]["commands"]))
+assert not any(c["command"] == "users" for c in json.loads(editor_cmd[0]["commands"]))
 
 bot.handle_callback({"id": "cbdel", "data": "owner:del",
                      "message": {"chat": {"id": bot.OWNER_ID}, "message_id": 91}})
