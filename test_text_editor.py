@@ -39,6 +39,11 @@ out2 = editor.entities_to_html(
 assert out2.startswith('<a href="https://x.com/?a=1&amp;b=2">'), out2
 assert "&lt;" in out2 and "&gt;" in out2 and "&amp;" in out2
 
+# welcome me owner tools ka koi zikr nahi (dusre users ko dikhna nahi chahiye)
+assert "/edit" not in editor.DEFAULT_TEXTS["welcome"]
+assert "/users" not in editor.DEFAULT_TEXTS["welcome"]
+assert "/editors" not in editor.DEFAULT_TEXTS["welcome"]
+
 # --- non-owner ko edit button nahi dikhta ---------------------------------
 bot.handle_text({"chat": {"id": 55}, "from": {"id": 55, "first_name": "User"}, "text": "hello"})
 kb = json.loads([c for c in calls if c[0] == "sendMessage"][-1][1]["reply_markup"])
@@ -47,7 +52,7 @@ assert not any(b.get("callback_data", "").startswith(("edit", "owner"))
 
 # --- owner-only /edit + button ---------------------------------------------
 bot.handle_text({"chat": {"id": 55}, "from": {"id": 55}, "text": "/edit"})
-assert "sirf owner" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
+assert "Samajh nahi aaya" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
 
 bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID, "first_name": "Owner"}, "text": "/styles"})
 kb = json.loads([c for c in calls if c[0] == "sendMessage"][-1][1]["reply_markup"])
@@ -61,7 +66,7 @@ assert "edit:welcome" in json.dumps(menu.get("reply_markup"))
 n = len(calls)
 bot.handle_callback({"id": "cb0", "data": "edit:welcome",
                      "message": {"chat": {"id": 55}, "message_id": 1}})
-assert "sirf owner" in [c for c in calls[n:] if c[0] == "sendMessage"][0][1]["text"]
+assert "Samajh nahi aaya" in [c for c in calls[n:] if c[0] == "sendMessage"][0][1]["text"]
 
 # --- edit flow: menu -> force reply -> save Premium emoji text -------------
 bot.handle_callback({"id": "cb1", "data": "edit:welcome",
@@ -97,7 +102,7 @@ assert editor.get_text("welcome") == editor.DEFAULT_TEXTS["welcome"]
 
 # --- owner-only editor management ------------------------------------------
 bot.handle_text({"chat": {"id": 777}, "from": {"id": 777}, "text": "/edit"})
-assert "sirf owner" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
+assert "Samajh nahi aaya" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
 
 # button flow: ➕ Add editor -> force reply -> ID bhejo
 bot.handle_callback({"id": "cbadd", "data": "owner:add",
@@ -127,7 +132,7 @@ assert bot.OWNER_ID in bot.pending_del
 bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "777"})
 assert bot.OWNER_ID not in bot.pending_del and not editor.is_editor(777)
 bot.handle_text({"chat": {"id": 777}, "from": {"id": 777}, "text": "/edit"})
-assert "sirf owner" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
+assert "Samajh nahi aaya" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
 
 os.unlink(tmp.name)
 os.unlink(tmp2.name)
