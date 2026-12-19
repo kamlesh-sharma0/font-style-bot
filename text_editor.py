@@ -20,6 +20,7 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STORE = os.path.join(HERE, "bot_texts.json")
+EDITORS_STORE = os.path.join(HERE, "bot_editors.json")
 
 SLOTS = ["welcome", "owner", "no_text", "unknown"]
 
@@ -28,14 +29,14 @@ DEFAULT_TEXTS = {
         "✨ <b>Font Style Bot</b>\n\n"
         "Mujhe koi bhi text bhejo — main usse 20 alag Unicode fonts me badal ke "
         "SAB EK HI MESSAGE ME bhej deta hoon.\n\n"
-        "Commands: /start  /styles  /owner\n"
-        "Owner tools: /edit  /users"
+        "Commands: /start  /styles\n"
+        "Owner tools: /edit  /users  /editors"
     ),
     "owner": (
         "👤 <b>Owner</b>\n\n"
-        "🆔 Telegram ID: <code>{owner_id}</code>\n"
-        "📩 Contact: <a href=\"tg://user?id={owner_id}\">Message owner</a>\n\n"
-        "Kisi bhi madad ya request ke liye owner se rabta karein."
+        "📛 @KAMLESHMODZZ\n"
+        "🆔 Telegram ID: <code>{owner_id}</code>\n\n"
+        "Kisi bhi madad ya request ke liye owner se rabta karein: @KAMLESHMODZZ"
     ),
     "no_text": "Mujhe text bhejo (photo/sticker nahi).",
     "unknown": "Samajh nahi aaya. /start ya /styles try karo.",
@@ -78,6 +79,45 @@ def reset_text(slot: str):
     data = _load()
     data.pop(slot, None)
     _save(data)
+
+
+# ---------------------------------------------------------------------------
+# Editor access list (owner hi isko manage karta hai)
+# ---------------------------------------------------------------------------
+def get_editors() -> list[dict]:
+    try:
+        with open(EDITORS_STORE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _save_editors(data: list[dict]):
+    with open(EDITORS_STORE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def is_editor(user_id: int) -> bool:
+    return any(e.get("id") == user_id for e in get_editors())
+
+
+def add_editor(user_id: int, name: str = "") -> bool:
+    data = get_editors()
+    if is_editor(user_id):
+        return False
+    data.append({"id": user_id, "name": name, "added_at": __import__("time").strftime("%Y-%m-%d %H:%M")})
+    _save_editors(data)
+    return True
+
+
+def remove_editor(user_id: int) -> bool:
+    data = get_editors()
+    new = [e for e in data if e.get("id") != user_id]
+    if len(new) == len(data):
+        return False
+    _save_editors(new)
+    return True
 
 
 # ---------------------------------------------------------------------------
