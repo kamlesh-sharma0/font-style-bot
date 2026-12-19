@@ -16,6 +16,7 @@ jata hai (default 8000) taaki service "live" dikhe. Polling hi asli kaam karta h
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import os
@@ -28,6 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
 import fonts
+import text_editor as editor
 
 # ---------------------------------------------------------------------------
 # Config
@@ -50,6 +52,8 @@ log = logging.getLogger("fontbot")
 user_texts: dict[int, str] = {}
 # chat_id -> {name, username, count, last} - "kaun kaun bot use karta hai"
 seen_users: dict[int, dict] = {}
+# owner ke liye pending edit slot (force-reply ke baad text yahin aata hai)
+pending_edit: dict[int, str] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -207,44 +211,21 @@ def page_keyboard(page: int, total_pages: int):
     return inline(rows)
 
 
-def back_keyboard(_page: int = 0):
-    return inline([[
+def back_keyboard(_page: int = 0, is_owner=False):
+    rows = [[
         {"text": "◀ Saare fonts", "callback_data": "all"},
         {"text": "🔄 New text", "callback_data": "new"},
-    ]])
+    ]]
+    if is_owner:
+        rows.append([{"text": "✏️ Edit text", "callback_data": "edit:menu"}])
+    return inline(rows)
 
 
 # ---------------------------------------------------------------------------
 # Message builders
 # ---------------------------------------------------------------------------
-INTRO = (
-    "✨ *Font Style Bot*\n\n"
-    "Mujhe koi bhi text bhejo — main usse 20 alag Unicode fonts me badal ke, "
-    "SAB EK HI MESSAGE ME bhej deta hoon:\n"
-    "• Elegant Serif, Script, Fraktur, Double-struck\n"
-    "• Bold / Italic / Monospace / Sans\n"
-    "• Small Caps, Upside Down, Circled, aur bahut kuch\n\n"
-    "Har style ke button pe tap karke uska poora text alag message me copy kar sakte ho.\n\n"
-    "Commands: /start  /help  /styles  /about  /cancel\n"
-    "Owner: /users (kaun kaun bot use kar raha hai)"
-)
-
-HELP = (
-    "📖 *Kaise use karein*\n\n"
-    "1. Mujhe text bhejo (kuch bhi).\n"
-    "2. Main SAARE 20 fonts ek hi message me dikhata hoon — kuch bhi chhupa nahi.\n"
-    "3. Kisi style ke button pe tap karo → wo style POORA text ke saath alag message me aata hai "
-    "(long-press → Copy).\n"
-    "4. '🔄 New text' se naya text bhejne ko kaha jata hai.\n\n"
-    "ℹ️ Ye sirf Unicode hai — text kisi bhi app me copy-paste hota hai, image nahi."
-)
-
-ABOUT = (
-    "🤖 *About*\n\n"
-    "Font Style Bot — pure Python (stdlib) se bana, koi external dependency nahi.\n"
-    "Unicode Mathematical Alphanumeric Symbols aur dusre Unicode blocks ka istemal.\n\n"
-    "Owner setup: `TELEGRAM_BOT_TOKEN` env var me token daalo aur `python3 bot.py` chalao."
-)
+# Welcome/help/about/no_text/unknown ab owner-edit texts hain (text_editor.py)
+# aur HTML parse_mode se bheje jate hain taaki Premium emoji render ho.
 
 
 def page_text(page: int) -> str:
@@ -271,8 +252,8 @@ def all_styles_text(text: str) -> str:
     return "\n".join(lines)
 
 
-def all_keyboard():
-    """Saare 20 styles ke buttons, 2 per row."""
+def all_keyboard(is_owner=False):
+    """Saare 20 styles ke buttons, 2 per row. Edit button SIRF owner ko dikhta hai."""
     rows = []
     for i in range(0, len(fonts.STYLES), 2):
         row = []
@@ -284,13 +265,16 @@ def all_keyboard():
         {"text": "🔄 New text", "callback_data": "new"},
         {"text": "ℹ️ Help", "callback_data": "help"},
     ])
+    if is_owner:
+        rows.append([{"text": "✏️ Edit text (Premium emoji)", "callback_data": "edit:menu"}])
     return inline(rows)
 
 
-def send_all(chat_id, text, message_id=None):
+def send_all(chat_id, text, message_id=None, is_owner=False):
+    kb = all_keyboard(is_owner=is_owner)
     if message_id:
-        return edit_message(chat_id, message_id, all_styles_text(text), all_keyboard())
-    return send_message(chat_id, all_styles_text(text), all_keyboard())
+        return edit_message(chat_id, message_id, all_styles_text(text), kb)
+    return send_message(chat_id, all_styles_text(text), kb)
 
 
 def send_page(chat_id, page, message_id=None, parse_mode="Markdown"):
@@ -299,6 +283,76 @@ def send_page(chat_id, page, message_id=None, parse_mode="Markdown"):
     if message_id:
         return edit_message(chat_id, message_id, page_text(page), kb, parse_mode)
     return send_message(chat_id, page_text(page), kb, parse_mode)
+
+
+# ---------------------------------------------------------------------------
+# Owner-only text editor (Premium emoji support)
+# ---------------------------------------------------------------------------
+SLOT_LABELS = {
+    "welcome": "Welcome (/start)",
+    "help": "Help (/help)",
+    "about": "About (/about)",
+    "no_text": "Text na bheje par reply",
+    "unknown": "Samajh na aaye par reply",
+}
+
+
+def edit_menu(chat_id, message_id=None):
+    rows = []
+    for slot in editor.SLOTS:
+        changed = editor.get_text(slot) != editor.DEFAULT_TEXTS.get(slot, "")
+        flag = "✏️" if changed else "▫️"
+        rows.append([{"text": f"{flag} {SLOT_LABELS[slot]}", "callback_data": f"edit:{slot}"}])
+    rows.append([{"text": "◀ Saare fonts", "callback_data": "all"}])
+    txt = (
+        "✏️ <b>Edit text</b> — ye option sirf tum (owner) dekh sakte ho.\n"
+        "Jis slot ko badalna hai uspe tap karo. Naya text Telegram Premium emoji "
+        "ke saath bhej sakte ho."
+    )
+    if message_id:
+        return edit_message(chat_id, message_id, txt, inline(rows), parse_mode="HTML")
+    return send_message(chat_id, txt, inline(rows), parse_mode="HTML")
+
+
+def edit_prompt(chat_id, slot):
+    pending_edit[chat_id] = slot
+    current = editor.get_text(slot)
+    if len(current) > 500:
+        current = current[:500] + "…"
+    txt = (
+        f"✏️ <b>{slot}</b> ka naya text bhejo.\n"
+        "Premium emoji ke saath bhejo — main use save karke preview bhejunga.\n\n"
+        f"Current:\n{current}"
+    )
+    return send_message(chat_id, txt, {"force_reply": True, "selective": True}, parse_mode="HTML")
+
+
+def edit_preview(chat_id, slot, saved=True):
+    preview = editor.get_text(slot)
+    if len(preview) > 2500:
+        preview = preview[:2500] + "…"
+    kb = inline([
+        [{"text": "↩️ Default", "callback_data": f"editreset:{slot}"}],
+        [{"text": "◀ Edit menu", "callback_data": "edit:menu"}],
+        [{"text": "◀ Saare fonts", "callback_data": "all"}],
+    ])
+    head = "✅ Saved (preview):\n\n" if saved else "↩️ Default par reset ho gaya (preview):\n\n"
+    return send_message(chat_id, head + preview, kb, parse_mode="HTML")
+
+
+def handle_edit_reply(msg):
+    chat_id = msg["chat"]["id"]
+    slot = pending_edit.pop(chat_id, None)
+    if not slot:
+        return
+    raw = msg.get("text") or ""
+    if not raw:
+        send_message(chat_id, "Text khali hai, phir se try karo.", parse_mode="HTML")
+        return
+    html_text = editor.entities_to_html(raw, msg.get("entities") or [])
+    editor.set_text(slot, html_text)
+    log.info("owner edited slot %s (%d chars HTML)", slot, len(html_text))
+    edit_preview(chat_id, slot)
 
 
 # ---------------------------------------------------------------------------
@@ -312,30 +366,54 @@ def handle_text(msg: dict):
     log.info("text from %s: %r", chat_id, text[:60])
     record_and_notify(msg)
 
+    # Owner ka edit reply (force-reply ke baad) sabse pehle handle karo
+    if chat_id == OWNER_ID and chat_id in pending_edit:
+        handle_edit_reply(msg)
+        return
+
+    who = html.escape(msg.get("from", {}).get("first_name") or "User")
+    is_owner = chat_id == OWNER_ID
+
     if text.startswith("/"):
         cmd = text.split()[0].split("@")[0].lower()
-        if cmd in ("/start", "/help"):
-            send_message(chat_id, INTRO if cmd == "/start" else HELP, parse_mode="Markdown")
+        if cmd in ("/start", "/help", "/about"):
+            slot = {"/start": "welcome", "/help": "help", "/about": "about"}[cmd]
+            send_message(chat_id, editor.get_text(slot, name=who, chat_id=chat_id), parse_mode="HTML")
         elif cmd == "/styles":
             user_texts[chat_id] = "Aa gaya bhai"
-            send_all(chat_id, user_texts[chat_id])
-        elif cmd == "/about":
-            send_message(chat_id, ABOUT, parse_mode="Markdown")
+            send_all(chat_id, user_texts[chat_id], is_owner=is_owner)
+        elif cmd == "/edit":
+            if is_owner:
+                edit_menu(chat_id)
+            else:
+                send_message(chat_id, "Ye option sirf owner ke liye hai.")
+        elif cmd == "/editreset":
+            if is_owner:
+                parts = text.split()
+                slot = parts[1] if len(parts) > 1 else ""
+                if slot in editor.SLOTS:
+                    editor.reset_text(slot)
+                    edit_preview(chat_id, slot, saved=False)
+                else:
+                    send_message(chat_id, "Slot galat. /edit se menu dekho.", parse_mode="HTML")
+            else:
+                send_message(chat_id, "Ye command sirf owner ke liye hai.")
         elif cmd == "/users":
-            if chat_id == OWNER_ID:
+            if is_owner:
                 send_message(chat_id, users_report())
             else:
                 send_message(chat_id, "Ye command sirf owner ke liye hai.")
         elif cmd == "/cancel":
             user_texts.pop(chat_id, None)
-            send_message(chat_id, "✅ Cleared. Naya text bhejo.", parse_mode="Markdown")
+            pending_edit.pop(chat_id, None)
+            send_message(chat_id, "✅ Cleared. Naya text bhejo.", parse_mode="HTML")
         else:
-            send_message(chat_id, "Samajh nahi aaya. /help dekho.", parse_mode="Markdown")
+            send_message(chat_id, editor.get_text("unknown", name=who, chat_id=chat_id), parse_mode="HTML")
         return
 
     # Plain text -> store + show ALL styles in one message
     user_texts[chat_id] = text
-    send_all(chat_id, text)
+    send_all(chat_id, text, is_owner=is_owner)
 
 
 def _esc(s: str) -> str:
@@ -353,9 +431,29 @@ def handle_callback(cb: dict):
         return
     answer(cb_id)
 
+    is_owner = chat_id == OWNER_ID
+    # Edit feature SIRF owner ke liye - baaki users is button ko dekhte hi nahi,
+    # par phir bhi defensive check (forged callback se guard).
+    if data.startswith("edit"):
+        if not is_owner:
+            send_message(chat_id, "Ye option sirf owner ke liye hai.")
+            return
+        if data == "edit:menu":
+            edit_menu(chat_id, message_id=message_id)
+        elif data.startswith("editreset:"):
+            slot = data.split(":", 1)[1]
+            if slot in editor.SLOTS:
+                editor.reset_text(slot)
+                edit_preview(chat_id, slot, saved=False)
+        elif data.startswith("edit:"):
+            slot = data.split(":", 1)[1]
+            if slot in editor.SLOTS:
+                edit_prompt(chat_id, slot)
+        return
+
     text = user_texts.get(chat_id)
     if not text:
-        send_message(chat_id, "Pehle text bhejo.", parse_mode="Markdown")
+        send_message(chat_id, "Pehle text bhejo.", parse_mode="HTML")
         return
 
     if data.startswith("p:"):
@@ -365,16 +463,16 @@ def handle_callback(cb: dict):
         idx = int(data.split(":")[1])
         name, fn = fonts.STYLES[idx]
         out = fn(text)
-        send_message(chat_id, out, reply_markup=back_keyboard())
+        send_message(chat_id, out, reply_markup=back_keyboard(is_owner=is_owner))
     elif data == "all":
         # Ek hi message me saare fonts (20 alag messages se Telegram rate-limit
         # ki wajah se kuch fonts nahi dikhte the).
-        send_all(chat_id, text, message_id=message_id)
+        send_all(chat_id, text, message_id=message_id, is_owner=is_owner)
     elif data == "new":
         user_texts.pop(chat_id, None)
-        edit_message(chat_id, message_id, "✍️ Naya text bhejo.", parse_mode="Markdown")
+        edit_message(chat_id, message_id, "✍️ Naya text bhejo.", parse_mode="HTML")
     elif data == "help":
-        send_message(chat_id, HELP, parse_mode="Markdown")
+        send_message(chat_id, editor.get_text("help", chat_id=chat_id), parse_mode="HTML")
 
 
 def handle_update(update: dict):
@@ -386,8 +484,8 @@ def handle_update(update: dict):
             record_and_notify(msg)
             send_message(
                 msg["chat"]["id"],
-                "Mujhe text bhejo (photo/sticker nahi).",
-                parse_mode="Markdown",
+                editor.get_text("no_text", chat_id=msg["chat"]["id"]),
+                parse_mode="HTML",
             )
     elif "callback_query" in update:
         handle_callback(update["callback_query"])
