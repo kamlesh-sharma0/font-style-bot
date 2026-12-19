@@ -18,6 +18,8 @@ import html
 import json
 import os
 
+import db
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 STORE = os.path.join(HERE, "bot_texts.json")
 EDITORS_STORE = os.path.join(HERE, "bot_editors.json")
@@ -46,12 +48,17 @@ DEFAULT_TEXTS = {
 # Storage
 # ---------------------------------------------------------------------------
 def _load() -> dict:
+    data = {}
     try:
         with open(STORE, encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
+            local = json.load(f)
+        if isinstance(local, dict):
+            data.update(local)
     except Exception:  # noqa: BLE001
-        return {}
+        pass
+    if db.enabled():
+        data.update(db.get_texts())  # DB local se up-to-date
+    return data
 
 
 def _save(data: dict):
@@ -72,18 +79,22 @@ def set_text(slot: str, html_text: str):
     data = _load()
     data[slot] = html_text
     _save(data)
+    db.save_text(slot, html_text)
 
 
 def reset_text(slot: str):
     data = _load()
     data.pop(slot, None)
     _save(data)
+    db.delete_text(slot)
 
 
 # ---------------------------------------------------------------------------
 # Editor access list (owner hi isko manage karta hai)
 # ---------------------------------------------------------------------------
 def get_editors() -> list[dict]:
+    if db.enabled():
+        return db.get_editors()
     try:
         with open(EDITORS_STORE, encoding="utf-8") as f:
             data = json.load(f)
@@ -105,8 +116,10 @@ def add_editor(user_id: int, name: str = "") -> bool:
     data = get_editors()
     if is_editor(user_id):
         return False
-    data.append({"id": user_id, "name": name, "added_at": __import__("time").strftime("%Y-%m-%d %H:%M")})
+    added = __import__("time").strftime("%Y-%m-%d %H:%M")
+    data.append({"id": user_id, "name": name, "added_at": added})
     _save_editors(data)
+    db.add_editor(user_id, name)
     return True
 
 
@@ -116,6 +129,7 @@ def remove_editor(user_id: int) -> bool:
     if len(new) == len(data):
         return False
     _save_editors(new)
+    db.remove_editor(user_id)
     return True
 
 
