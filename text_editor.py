@@ -29,8 +29,7 @@ DEFAULT_TEXTS = {
         "✨ <b>Font Style Bot</b>\n\n"
         "Mujhe koi bhi text bhejo — main usse 20 alag Unicode fonts me badal ke "
         "SAB EK HI MESSAGE ME bhej deta hoon.\n\n"
-        "Commands: /start  /styles\n"
-        "Owner tools: /edit  /users  /editors"
+        "Commands: /start  /styles"
     ),
     "owner": (
         "👤 <b>Owner</b>\n\n"
