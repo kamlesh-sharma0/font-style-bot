@@ -63,6 +63,11 @@ def can_edit(chat_id) -> bool:
     return chat_id == OWNER_ID or editor.is_editor(chat_id)
 
 
+def deny(chat_id):
+    """Non-owner ko ye bhi nahi batate ki owner option maujood hai."""
+    return send_message(chat_id, editor.get_text("unknown"), parse_mode="HTML")
+
+
 # ---------------------------------------------------------------------------
 # Telegram API helper
 # ---------------------------------------------------------------------------
@@ -462,7 +467,7 @@ def handle_text(msg: dict):
             if is_owner:
                 send_message(chat_id, editor.get_text("owner", owner_id=OWNER_ID), parse_mode="HTML")
             else:
-                send_message(chat_id, "Ye option sirf owner ke liye hai.")
+                deny(chat_id)
         elif cmd == "/styles":
             user_texts[chat_id] = "Aa gaya bhai"
             send_all(chat_id, user_texts[chat_id], is_owner=is_owner, editor_access=editor_access)
@@ -470,7 +475,7 @@ def handle_text(msg: dict):
             if editor_access:
                 edit_menu(chat_id, is_owner=is_owner)
             else:
-                send_message(chat_id, "Ye option sirf owner aur uske add kiye editors ke liye hai.")
+                deny(chat_id)
         elif cmd == "/editreset":
             if editor_access:
                 parts = text.split()
@@ -481,10 +486,10 @@ def handle_text(msg: dict):
                 else:
                     send_message(chat_id, "Slot galat. /edit se menu dekho.", parse_mode="HTML")
             else:
-                send_message(chat_id, "Ye command sirf owner/editors ke liye hai.")
+                deny(chat_id)
         elif cmd in ("/addeditor", "/deleditor", "/editors"):
             if not is_owner:
-                send_message(chat_id, "Ye command sirf owner ke liye hai.")
+                deny(chat_id)
             elif cmd == "/editors":
                 send_message(chat_id, editors_report(), parse_mode="HTML")
             else:
@@ -497,7 +502,7 @@ def handle_text(msg: dict):
             if is_owner:
                 send_message(chat_id, users_report())
             else:
-                send_message(chat_id, "Ye command sirf owner ke liye hai.")
+                deny(chat_id)
         else:
             send_message(chat_id, editor.get_text("unknown", name=who, chat_id=chat_id), parse_mode="HTML")
         return
@@ -527,7 +532,7 @@ def handle_callback(cb: dict):
     # Edit feature sirf owner/editor ke liye - defensive check (forged callback se guard)
     if data.startswith("edit"):
         if not editor_access:
-            send_message(chat_id, "Ye option sirf owner aur uske editors ke liye hai.")
+            deny(chat_id)
             return
         if data == "edit:menu":
             edit_menu(chat_id, message_id=message_id, is_owner=is_owner)
@@ -545,7 +550,7 @@ def handle_callback(cb: dict):
     # Owner-only editor management buttons
     if data.startswith("owner:"):
         if not is_owner:
-            send_message(chat_id, "Ye option sirf owner ke liye hai.")
+            deny(chat_id)
             return
         if data == "owner:list":
             send_message(chat_id, editors_report(), parse_mode="HTML")
@@ -592,7 +597,7 @@ def handle_callback(cb: dict):
         if is_owner:
             send_message(chat_id, editor.get_text("owner", owner_id=OWNER_ID), parse_mode="HTML")
         else:
-            send_message(chat_id, "Ye option sirf owner ke liye hai.")
+            deny(chat_id)
 
 
 def handle_update(update: dict):
