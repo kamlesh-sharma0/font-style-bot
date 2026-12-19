@@ -21,33 +21,24 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 STORE = os.path.join(HERE, "bot_texts.json")
 
-SLOTS = ["welcome", "help", "about", "no_text", "unknown"]
+SLOTS = ["welcome", "owner", "no_text", "unknown"]
 
 DEFAULT_TEXTS = {
     "welcome": (
         "✨ <b>Font Style Bot</b>\n\n"
         "Mujhe koi bhi text bhejo — main usse 20 alag Unicode fonts me badal ke "
         "SAB EK HI MESSAGE ME bhej deta hoon.\n\n"
-        "Commands: /start  /help  /styles  /about  /cancel\n"
-        "Owner: /edit  /users"
+        "Commands: /start  /styles  /owner\n"
+        "Owner tools: /edit  /users"
     ),
-    "help": (
-        "📖 <b>Kaise use karein</b>\n\n"
-        "1. Mujhe text bhejo (kuch bhi).\n"
-        "2. Main <b>SAARE 20 fonts ek hi message me</b> dikhata hoon.\n"
-        "3. Kisi style ke button pe tap karo → uska poora text alag message me "
-        "milega (long-press → Copy).\n"
-        "4. '🔄 New text' se naya text.\n\n"
-        "ℹ️ Ye sirf Unicode hai — kisi bhi app me copy-paste hota hai."
-    ),
-    "about": (
-        "🤖 <b>About</b>\n\n"
-        "Font Style Bot — pure Python (stdlib) se bana, koi dependency nahi.\n"
-        "Unicode Mathematical Alphanumeric Symbols ka istemal.\n\n"
-        "Owner: /edit se texts badal sakte hain (Premium emoji ke saath)."
+    "owner": (
+        "👤 <b>Owner</b>\n\n"
+        "🆔 Telegram ID: <code>{owner_id}</code>\n"
+        "📩 Contact: <a href=\"tg://user?id={owner_id}\">Message owner</a>\n\n"
+        "Kisi bhi madad ya request ke liye owner se rabta karein."
     ),
     "no_text": "Mujhe text bhejo (photo/sticker nahi).",
-    "unknown": "Samajh nahi aaya. /help dekho.",
+    "unknown": "Samajh nahi aaya. /start ya /styles try karo.",
 }
 
 
