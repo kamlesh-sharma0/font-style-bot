@@ -174,7 +174,9 @@ def send_message(chat_id, text, reply_markup=None, parse_mode=None, slot=None):
         params["parse_mode"] = parse_mode
     res = api("sendMessage", params)
     # Reply-to-message se in-place edit ke liye har bot message track karte hain
-    if res.get("ok"):
+    # Force-reply prompts ko track nahi karte (warna unpe reply edit mode me phans jati hai)
+    force_reply = bool(reply_markup and reply_markup.get("force_reply"))
+    if res.get("ok") and not force_reply:
         mid = res.get("result", {}).get("message_id")
         if mid:
             tracked_msgs[mid] = {"chat_id": chat_id, "slot": slot}
