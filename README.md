@@ -81,6 +81,7 @@ docker run -e TELEGRAM_BOT_TOKEN="..." -p 8000:8000 fontbot
 | `/editors` | add kiye gaye editors ki list |
 | `/addeditor <id/@user>` | naya editor add karo |
 | `/deleditor <id/@user>` | editor hatao |
+| `/broadcast` | sab users ko broadcast message bhejo |
 
 > Baaki users ko na 👤 Owner button dikhta hai, na Edit/Users/Add-editor — aur na hi
 > ye commands unke menu me hote hain. Welcome text me bhi inka zikr nahi hai.
@@ -151,6 +152,21 @@ badalta. Sirf Unicode/fancy text hamesha kaam karega.
 
 **Storage:** `bot_texts.json` (app folder me). Render free tier par filesystem ephemeral
 hai → restart/redeploy par edits reset ho jate hain. Persistent chahiye to DB add karna hoga.
+
+## 📢 Broadcast aur sirf-ek-user ko reply
+
+**Broadcast (sabko):** `/broadcast` bhejo → bot poochega "jo message bhejna hai wo likho"
+→ likh kar bhejo → message DB ke **sab users** (aur editors) ko jayega. Seedha bhi kar
+sakte ho: `/broadcast tumhara message`. Owner hi kar sakta hai. Baad me report milti hai:
+`📢 Broadcast done — ✅ N sent, ❌ M failed`. Premium emoji bhi bhej sakte ho (force-reply wale flow me).
+
+**Sirf usi user ko reply:** Koi user bot ko message bheje → us message ko **reply** karke
+jo bhi likh kar bhejo → wo message **sirf usi user** ko jayega (baaki ko nahi). Owner aur
+add kiye editors ye kar sakte hain. Premium emoji support hai. Confirmation owner/editor
+ko milti hai: `✅ Reply bhej diya gaya: <ID>`.
+
+> Farq yaad rakho: **bot ki apni message** ko reply karo → usi message me edit hoti hai
+> (upar wala feature). **User ki message** ko reply karo → us user ko DM jata hai.
 
 ## Dusre user ko "test edit" access kaise dein
 
