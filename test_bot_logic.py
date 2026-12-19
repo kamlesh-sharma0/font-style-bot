@@ -54,7 +54,7 @@ assert len(long_msg) < 4096, len(long_msg)
 # /owner command aur 👤 Owner button SIRF owner ko dikhte hain
 n = len(calls)
 bot.handle_text({"chat": {"id": 55}, "from": {"id": 55}, "text": "/owner"})
-assert "sirf owner" in [c for c in calls[n:] if c[0] == "sendMessage" and c[1]["chat_id"] == 55][0][1]["text"]
+assert "Samajh nahi aaya" in [c for c in calls[n:] if c[0] == "sendMessage" and c[1]["chat_id"] == 55][0][1]["text"]
 bot.handle_text({"chat": {"id": 55}, "from": {"id": 55}, "text": "hello"})
 kb2 = json.loads([c for c in calls if c[0] == "sendMessage"][-1][1]["reply_markup"])
 assert not any(b.get("callback_data") in ("owner", "edit:menu")
@@ -99,7 +99,7 @@ rep = [c for c in calls[n:] if c[0] == "sendMessage"][0][1]["text"]
 assert "Ravi" in rep and "55" in rep and "messages: 2" in rep
 n = len(calls)
 bot.handle_text({"chat": {"id": 77}, "text": "/users"})
-assert "sirf owner" in [c for c in calls[n:] if c[0] == "sendMessage"
+assert "Samajh nahi aaya" in [c for c in calls[n:] if c[0] == "sendMessage"
                          and c[1]["chat_id"] == 77][0][1]["text"]
 
 # state cleanup (direct, /cancel hata diya gaya hai)
