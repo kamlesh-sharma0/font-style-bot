@@ -84,7 +84,9 @@ docker run -e TELEGRAM_BOT_TOKEN="..." -p 8000:8000 fontbot
 | `/deleditor <id/@user>` | editor hatao |
 
 > Baaki users ko na 👤 Owner button dikhta hai, na Edit/Users/Add-editor — aur na hi
-> ye commands unke menu me hote hain. Edited text ka preview bhi sirf editor ko jata hai.
+> ye commands unke menu me hote hain. Welcome text me bhi inka zikr nahi hai.
+> Agar koi non-owner ye command bheje to usse aam "samajh nahi aaya" reply milta hai
+> (ye bata kar nahi ki "sirf owner" hai). Edited text ka preview bhi sirf editor ko jata hai.
 
 ## 👤 Owner option (sirf owner ke liye)
 
