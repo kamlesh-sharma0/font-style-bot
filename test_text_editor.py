@@ -14,6 +14,10 @@ tmp = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
 tmp.close()
 os.unlink(tmp.name)
 editor.STORE = tmp.name
+tmp2 = tempfile.NamedTemporaryFile(suffix="_editors.json", delete=False)
+tmp2.close()
+os.unlink(tmp2.name)
+editor.EDITORS_STORE = tmp2.name
 bot.seen_users.clear()
 bot.user_texts.clear()
 bot.pending_edit.clear()
@@ -38,7 +42,8 @@ assert "&lt;" in out2 and "&gt;" in out2 and "&amp;" in out2
 # --- non-owner ko edit button nahi dikhta ---------------------------------
 bot.handle_text({"chat": {"id": 55}, "from": {"id": 55, "first_name": "User"}, "text": "hello"})
 kb = json.loads([c for c in calls if c[0] == "sendMessage"][-1][1]["reply_markup"])
-assert not any(b.get("callback_data", "").startswith("edit") for row in kb["inline_keyboard"] for b in row)
+assert not any(b.get("callback_data", "").startswith(("edit", "owner"))
+               for row in kb["inline_keyboard"] for b in row)
 
 # --- owner-only /edit + button ---------------------------------------------
 bot.handle_text({"chat": {"id": 55}, "from": {"id": 55}, "text": "/edit"})
@@ -90,5 +95,31 @@ assert start["text"] == saved and start.get("parse_mode") == "HTML"
 bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/editreset welcome"})
 assert editor.get_text("welcome") == editor.DEFAULT_TEXTS["welcome"]
 
+# --- owner-only editor management ------------------------------------------
+bot.handle_text({"chat": {"id": 777}, "from": {"id": 777}, "text": "/edit"})
+assert "sirf owner" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
+
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/addeditor 777"})
+assert editor.is_editor(777)
+
+# added editor gets edit button + menu, but NO owner-management buttons
+n = len(calls)
+bot.handle_text({"chat": {"id": 777}, "from": {"id": 777, "first_name": "PremiumUser"}, "text": "Hi"})
+kb3 = json.loads([c for c in calls[n:] if c[0] == "sendMessage"][-1][1]["reply_markup"])
+assert any(b.get("callback_data") == "edit:menu" for row in kb3["inline_keyboard"] for b in row)
+assert not any(b.get("callback_data") == "owner" for row in kb3["inline_keyboard"] for b in row)
+bot.handle_text({"chat": {"id": 777}, "from": {"id": 777}, "text": "/edit"})
+menu777 = json.dumps([c for c in calls if c[0] == "sendMessage"][-1][1]["reply_markup"])
+assert "edit:welcome" in menu777 and "owner:add" not in menu777
+
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/editors"})
+assert "777" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
+
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/deleditor 777"})
+assert not editor.is_editor(777)
+bot.handle_text({"chat": {"id": 777}, "from": {"id": 777}, "text": "/edit"})
+assert "sirf owner" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
+
 os.unlink(tmp.name)
+os.unlink(tmp2.name)
 print("TEXT EDITOR TESTS PASSED (API calls:", len(calls), ")")
