@@ -56,6 +56,11 @@ seen_users: dict[int, dict] = {}
 pending_edit: dict[int, str] = {}
 
 
+def can_edit(chat_id) -> bool:
+    """Owner ya owner-dwara add kiye gaye editor texts edit kar sakte hain."""
+    return chat_id == OWNER_ID or editor.is_editor(chat_id)
+
+
 # ---------------------------------------------------------------------------
 # Telegram API helper
 # ---------------------------------------------------------------------------
@@ -211,13 +216,15 @@ def page_keyboard(page: int, total_pages: int):
     return inline(rows)
 
 
-def back_keyboard(_page: int = 0, is_owner=False):
-    rows = [[
+def back_keyboard(_page: int = 0, is_owner=False, editor_access=False):
+    row = [
         {"text": "◀ Saare fonts", "callback_data": "all"},
         {"text": "🔄 New text", "callback_data": "new"},
-        {"text": "👤 Owner", "callback_data": "owner"},
-    ]]
+    ]
     if is_owner:
+        row.append({"text": "👤 Owner", "callback_data": "owner"})  # SIRF owner
+    rows = [row]
+    if editor_access:
         rows.append([{"text": "✏️ Edit text", "callback_data": "edit:menu"}])
     return inline(rows)
 
@@ -253,8 +260,8 @@ def all_styles_text(text: str) -> str:
     return "\n".join(lines)
 
 
-def all_keyboard(is_owner=False):
-    """Saare 20 styles ke buttons, 2 per row. Edit button SIRF owner ko dikhta hai."""
+def all_keyboard(is_owner=False, editor_access=False):
+    """Saare 20 styles ke buttons. Owner/Edit/Add-editor buttons sirf authorized ko."""
     rows = []
     for i in range(0, len(fonts.STYLES), 2):
         row = []
@@ -262,17 +269,17 @@ def all_keyboard(is_owner=False):
             if j < len(fonts.STYLES):
                 row.append({"text": f"{j + 1}. {fonts.STYLES[j][0]}", "callback_data": f"s:{j}"})
         rows.append(row)
-    rows.append([
-        {"text": "🔄 New text", "callback_data": "new"},
-        {"text": "👤 Owner", "callback_data": "owner"},
-    ])
+    nav = [{"text": "🔄 New text", "callback_data": "new"}]
     if is_owner:
+        nav.append({"text": "👤 Owner", "callback_data": "owner"})  # SIRF owner
+    rows.append(nav)
+    if editor_access:
         rows.append([{"text": "✏️ Edit text (Premium emoji)", "callback_data": "edit:menu"}])
     return inline(rows)
 
 
-def send_all(chat_id, text, message_id=None, is_owner=False):
-    kb = all_keyboard(is_owner=is_owner)
+def send_all(chat_id, text, message_id=None, is_owner=False, editor_access=False):
+    kb = all_keyboard(is_owner=is_owner, editor_access=editor_access)
     if message_id:
         return edit_message(chat_id, message_id, all_styles_text(text), kb)
     return send_message(chat_id, all_styles_text(text), kb)
@@ -297,15 +304,23 @@ SLOT_LABELS = {
 }
 
 
-def edit_menu(chat_id, message_id=None):
+def edit_menu(chat_id, message_id=None, is_owner=False):
     rows = []
     for slot in editor.SLOTS:
         changed = editor.get_text(slot) != editor.DEFAULT_TEXTS.get(slot, "")
         flag = "✏️" if changed else "▫️"
         rows.append([{"text": f"{flag} {SLOT_LABELS[slot]}", "callback_data": f"edit:{slot}"}])
+    if is_owner:
+        # Ye extra option SIRF owner ko dikhta hai
+        rows.append([
+            {"text": "➕ Add editor", "callback_data": "owner:add"},
+            {"text": "➖ Remove editor", "callback_data": "owner:del"},
+        ])
+        rows.append([{"text": "👥 Editors list", "callback_data": "owner:list"}])
     rows.append([{"text": "◀ Saare fonts", "callback_data": "all"}])
     txt = (
-        "✏️ <b>Edit text</b> — ye option sirf tum (owner) dekh sakte ho.\n"
+        "✏️ <b>Edit text</b> — ye option owner aur owner-dwara add kiye gaye "
+        "editors hi dekh sakte hain.\n"
         "Jis slot ko badalna hai uspe tap karo. Naya text Telegram Premium emoji "
         "ke saath bhej sakte ho."
     )
@@ -340,6 +355,58 @@ def edit_preview(chat_id, slot, saved=True):
     return send_message(chat_id, head + preview, kb, parse_mode="HTML")
 
 
+def editors_report() -> str:
+    eds = editor.get_editors()
+    if not eds:
+        return "👥 Abhi koi editor add nahi kiya gaya."
+    lines = [f"👥 Editors ({len(eds)}) — owner ke alava:\n"]
+    for i, e in enumerate(eds, 1):
+        name = e.get("name") or "User"
+        lines.append(f"{i}. {name} — ID: {e['id']} | since {e.get('added_at', '')}")
+    return "\n".join(lines)
+
+
+def resolve_user_id(arg: str):
+    arg = arg.strip()
+    if not arg:
+        return None
+    if arg.startswith("@"):
+        res = api("getChat", {"chat_id": arg}, retries=1)
+        if res.get("ok"):
+            return res["result"].get("id")
+        return None
+    try:
+        return int(arg)
+    except ValueError:
+        return None
+
+
+def add_editor_flow(owner_chat, arg: str):
+    uid = resolve_user_id(arg)
+    if uid is None:
+        send_message(owner_chat, "ID ya @username do. Jaise: <code>/addeditor 123456789</code>", parse_mode="HTML")
+        return
+    if uid == OWNER_ID:
+        send_message(owner_chat, "Owner ke liye alag se add karne ki zarurat nahi hai.", parse_mode="HTML")
+        return
+    if editor.add_editor(uid):
+        send_message(owner_chat, f"✅ Editor add ho gaya: <code>{uid}</code>", parse_mode="HTML")
+        send_message(uid, "🎉 Tumhe is bot ke texts edit karne ki ijazat mil gayi hai. /edit bhejo.", parse_mode="HTML")
+    else:
+        send_message(owner_chat, f"Ye user pehle se editor hai: <code>{uid}</code>", parse_mode="HTML")
+
+
+def remove_editor_flow(owner_chat, arg: str):
+    uid = resolve_user_id(arg)
+    if uid is None:
+        send_message(owner_chat, "ID ya @username do. Jaise: <code>/deleditor 123456789</code>", parse_mode="HTML")
+        return
+    if editor.remove_editor(uid):
+        send_message(owner_chat, f"✅ Editor hata diya gaya: <code>{uid}</code>", parse_mode="HTML")
+    else:
+        send_message(owner_chat, f"Ye user editor list me nahi tha: <code>{uid}</code>", parse_mode="HTML")
+
+
 def handle_edit_reply(msg):
     chat_id = msg["chat"]["id"]
     slot = pending_edit.pop(chat_id, None)
@@ -366,30 +433,34 @@ def handle_text(msg: dict):
     log.info("text from %s: %r", chat_id, text[:60])
     record_and_notify(msg)
 
-    # Owner ka edit reply (force-reply ke baad) sabse pehle handle karo
-    if chat_id == OWNER_ID and chat_id in pending_edit:
+    # Owner/editor ka edit reply (force-reply ke baad) sabse pehle handle karo
+    if can_edit(chat_id) and chat_id in pending_edit:
         handle_edit_reply(msg)
         return
 
     who = html.escape(msg.get("from", {}).get("first_name") or "User")
     is_owner = chat_id == OWNER_ID
+    editor_access = can_edit(chat_id)
 
     if text.startswith("/"):
         cmd = text.split()[0].split("@")[0].lower()
         if cmd == "/start":
             send_message(chat_id, editor.get_text("welcome", name=who, chat_id=chat_id), parse_mode="HTML")
         elif cmd == "/owner":
-            send_message(chat_id, editor.get_text("owner", owner_id=OWNER_ID), parse_mode="HTML")
-        elif cmd == "/styles":
-            user_texts[chat_id] = "Aa gaya bhai"
-            send_all(chat_id, user_texts[chat_id], is_owner=is_owner)
-        elif cmd == "/edit":
             if is_owner:
-                edit_menu(chat_id)
+                send_message(chat_id, editor.get_text("owner", owner_id=OWNER_ID), parse_mode="HTML")
             else:
                 send_message(chat_id, "Ye option sirf owner ke liye hai.")
+        elif cmd == "/styles":
+            user_texts[chat_id] = "Aa gaya bhai"
+            send_all(chat_id, user_texts[chat_id], is_owner=is_owner, editor_access=editor_access)
+        elif cmd == "/edit":
+            if editor_access:
+                edit_menu(chat_id, is_owner=is_owner)
+            else:
+                send_message(chat_id, "Ye option sirf owner aur uske add kiye editors ke liye hai.")
         elif cmd == "/editreset":
-            if is_owner:
+            if editor_access:
                 parts = text.split()
                 slot = parts[1] if len(parts) > 1 else ""
                 if slot in editor.SLOTS:
@@ -398,7 +469,18 @@ def handle_text(msg: dict):
                 else:
                     send_message(chat_id, "Slot galat. /edit se menu dekho.", parse_mode="HTML")
             else:
+                send_message(chat_id, "Ye command sirf owner/editors ke liye hai.")
+        elif cmd in ("/addeditor", "/deleditor", "/editors"):
+            if not is_owner:
                 send_message(chat_id, "Ye command sirf owner ke liye hai.")
+            elif cmd == "/editors":
+                send_message(chat_id, editors_report(), parse_mode="HTML")
+            else:
+                arg = text.split(maxsplit=1)[1] if len(text.split(maxsplit=1)) > 1 else ""
+                if cmd == "/addeditor":
+                    add_editor_flow(chat_id, arg)
+                else:
+                    remove_editor_flow(chat_id, arg)
         elif cmd == "/users":
             if is_owner:
                 send_message(chat_id, users_report())
@@ -410,7 +492,7 @@ def handle_text(msg: dict):
 
     # Plain text -> store + show ALL styles in one message
     user_texts[chat_id] = text
-    send_all(chat_id, text, is_owner=is_owner)
+    send_all(chat_id, text, is_owner=is_owner, editor_access=editor_access)
 
 
 def _esc(s: str) -> str:
@@ -429,14 +511,14 @@ def handle_callback(cb: dict):
     answer(cb_id)
 
     is_owner = chat_id == OWNER_ID
-    # Edit feature SIRF owner ke liye - baaki users is button ko dekhte hi nahi,
-    # par phir bhi defensive check (forged callback se guard).
+    editor_access = can_edit(chat_id)
+    # Edit feature sirf owner/editor ke liye - defensive check (forged callback se guard)
     if data.startswith("edit"):
-        if not is_owner:
-            send_message(chat_id, "Ye option sirf owner ke liye hai.")
+        if not editor_access:
+            send_message(chat_id, "Ye option sirf owner aur uske editors ke liye hai.")
             return
         if data == "edit:menu":
-            edit_menu(chat_id, message_id=message_id)
+            edit_menu(chat_id, message_id=message_id, is_owner=is_owner)
         elif data.startswith("editreset:"):
             slot = data.split(":", 1)[1]
             if slot in editor.SLOTS:
@@ -446,6 +528,19 @@ def handle_callback(cb: dict):
             slot = data.split(":", 1)[1]
             if slot in editor.SLOTS:
                 edit_prompt(chat_id, slot)
+        return
+
+    # Owner-only editor management buttons
+    if data.startswith("owner:"):
+        if not is_owner:
+            send_message(chat_id, "Ye option sirf owner ke liye hai.")
+            return
+        if data == "owner:list":
+            send_message(chat_id, editors_report(), parse_mode="HTML")
+        elif data == "owner:add":
+            send_message(chat_id, "Add karne ke liye bhejo: <code>/addeditor 123456789</code> ya <code>/addeditor @username</code>", parse_mode="HTML")
+        elif data == "owner:del":
+            send_message(chat_id, "Remove karne ke liye bhejo: <code>/deleditor 123456789</code>", parse_mode="HTML")
         return
 
     text = user_texts.get(chat_id)
@@ -460,16 +555,19 @@ def handle_callback(cb: dict):
         idx = int(data.split(":")[1])
         name, fn = fonts.STYLES[idx]
         out = fn(text)
-        send_message(chat_id, out, reply_markup=back_keyboard(is_owner=is_owner))
+        send_message(chat_id, out, reply_markup=back_keyboard(is_owner=is_owner, editor_access=editor_access))
     elif data == "all":
         # Ek hi message me saare fonts (20 alag messages se Telegram rate-limit
         # ki wajah se kuch fonts nahi dikhte the).
-        send_all(chat_id, text, message_id=message_id, is_owner=is_owner)
+        send_all(chat_id, text, message_id=message_id, is_owner=is_owner, editor_access=editor_access)
     elif data == "new":
         user_texts.pop(chat_id, None)
         edit_message(chat_id, message_id, "✍️ Naya text bhejo.", parse_mode="HTML")
     elif data == "owner":
-        send_message(chat_id, editor.get_text("owner", owner_id=OWNER_ID), parse_mode="HTML")
+        if is_owner:
+            send_message(chat_id, editor.get_text("owner", owner_id=OWNER_ID), parse_mode="HTML")
+        else:
+            send_message(chat_id, "Ye option sirf owner ke liye hai.")
 
 
 def handle_update(update: dict):
