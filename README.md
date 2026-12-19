@@ -135,6 +135,24 @@ badalta. Sirf Unicode/fancy text hamesha kaam karega.
 **Storage:** `bot_texts.json` (app folder me). Render free tier par filesystem ephemeral
 hai → restart/redeploy par edits reset ho jate hain. Persistent chahiye to DB add karna hoga.
 
+## Dusre user ko "test edit" access kaise dein
+
+1. Us user se bola: bot ko `/start` ya koi message bhej de. Tumhe notification me uska
+   `🆔 ID: 123456789` mil jayega.
+2. Tum khud bot me `/edit` bhejo → **➕ Add editor** dabao → bot poochega "ID ya @username
+   bhejo" → wo ID bhej do (`123456789` ya `@username`).
+3. Bot us user ko khud message karke batayega: "Tumhe edit ki ijazat mil gayi, /edit bhejo."
+4. Ab us user ke keyboard me sirf **✏️ Edit text** button aa jayega. Wo slot chun ke text
+   bhej sakta hai; preview usi ko jayega, dusro ko nahi.
+5. Hataane ke liye: `/edit` → **➖ Remove editor** → ID bhejo. List dekhne ke liye
+   **👥 Editors list** ya `/editors`.
+
+Command se bhi karna ho to: `/addeditor 123456789`, `/deleditor 123456789`, `/editors`.
+Ye sab sirf tumhe dikte hain.
+
+> ⚠️ Dusra editor sirf **text** badal sakta hai. Premium wali custom emoji ke liye
+> bot owner ka Premium zaroori hai — dusre ke Premium se emoji render nahi hogi.
+
 ## Owner notification (new)
 
 Jab bhi koi user bot ko message karega, owner (`OWNER_CHAT_ID`, default `8607810430`)
