@@ -62,6 +62,8 @@ pending_broadcast: set[int] = set()
 tracked_msgs: dict[int, dict] = {}
 # user ki aayi messages -> reply karke sirf usi user ko bhejne ke liye
 incoming_msgs: dict[int, int] = {}
+# owner ko gayi notification message -> asli user chat (notification pe reply = usse DM)
+notification_msgs: dict[int, int] = {}
 
 
 def can_edit(chat_id) -> bool:
@@ -233,7 +235,11 @@ def record_and_notify(msg: dict):
         f"💬 {text}\n"
         f"📊 Total messages: {rec['count']}"
     )
-    send_message(OWNER_ID, notify)
+    res = send_message(OWNER_ID, notify)
+    if res.get("ok"):
+        mid = res.get("result", {}).get("message_id")
+        if mid:
+            notification_msgs[mid] = chat_id
 
 
 def users_report() -> str:
@@ -524,7 +530,9 @@ def broadcast_to_all(html_text: str, sender_chat: int):
 def handle_reply_to_user(msg: dict) -> bool:
     """Owner/editor user ki message ko reply kare to sirf usi user ko DM jayega."""
     repl = msg.get("reply_to_message") or {}
-    target = incoming_msgs.get(repl.get("message_id"))
+    mid = repl.get("message_id")
+    # notification pe reply = asli user ko DM; warna user ki message pe reply
+    target = notification_msgs.get(mid) or incoming_msgs.get(mid)
     if not target:
         return False
     chat_id = msg["chat"]["id"]
@@ -581,13 +589,6 @@ def handle_text(msg: dict):
     if msg.get("message_id"):
         incoming_msgs[msg["message_id"]] = chat_id
     record_and_notify(msg)
-
-    # User ki message ko reply karke sirf usi user ko DM
-    if msg.get("reply_to_message") and handle_reply_to_user(msg):
-        return
-    # Bot message ko reply karke wahi edit
-    if msg.get("reply_to_message") and handle_reply_edit(msg):
-        return
 
     # Broadcast force-reply flow
     if chat_id in pending_broadcast:
@@ -668,6 +669,12 @@ def handle_text(msg: dict):
                     )
         else:
             send_message(chat_id, editor.get_text("unknown", name=who, chat_id=chat_id), parse_mode="HTML", slot="unknown")
+        return
+
+    # Reply handlers COMMANDS/FLOWS KE BAAD (warna force-reply input edit ho jata hai)
+    if msg.get("reply_to_message") and handle_reply_to_user(msg):
+        return
+    if msg.get("reply_to_message") and handle_reply_edit(msg):
         return
 
     # Plain text -> store + show ALL styles in one message
