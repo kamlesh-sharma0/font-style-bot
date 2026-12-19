@@ -36,6 +36,8 @@ TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 API = f"https://api.telegram.org/bot{TOKEN}" if TOKEN else ""
 POLL_TIMEOUT = int(os.environ.get("POLL_TIMEOUT", "25"))
 PAGE_SIZE = 5
+# Owner ko har nayi message ki notification yahin jati hai
+OWNER_ID = int(os.environ.get("OWNER_CHAT_ID", "8607810430"))
 
 logging.basicConfig(
     level=logging.INFO,
@@ -46,6 +48,8 @@ log = logging.getLogger("fontbot")
 
 # chat_id -> last text (callbacks ke liye)
 user_texts: dict[int, str] = {}
+# chat_id -> {name, username, count, last} - "kaun kaun bot use karta hai"
+seen_users: dict[int, dict] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -128,6 +132,56 @@ def answer(cb_id, text=None):
 
 
 # ---------------------------------------------------------------------------
+# Owner notification / user tracking
+# ---------------------------------------------------------------------------
+def record_and_notify(msg: dict):
+    """Har user message ka owner ko notification + 'kaun kaun use karta hai' tracking."""
+    chat_id = msg["chat"]["id"]
+    if chat_id == OWNER_ID:
+        return  # owner ki apni messages se loop/s spam nahi
+
+    first = msg.get("from", {}).get("first_name") or msg["chat"].get("first_name") or "User"
+    last = msg.get("from", {}).get("last_name") or ""
+    username = msg.get("from", {}).get("username") or ""
+    name = f"{first} {last}".strip()
+
+    rec = seen_users.setdefault(chat_id, {"name": name, "username": username, "count": 0, "last": ""})
+    rec["name"] = name
+    rec["username"] = username or rec.get("username", "")
+    rec["count"] += 1
+    rec["last"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+
+    text = msg.get("text") or ""
+    if not text:
+        kind = next((k for k in ("photo", "video", "sticker", "document", "audio", "voice", "location", "contact") if k in msg), "other")
+        text = f"[{kind}]"
+    if len(text) > 300:
+        text = text[:300] + "…"
+
+    who = f"{name}"
+    if username:
+        who += f" (@{username})"
+    notify = (
+        f"🔔 Bot message\n"
+        f"👤 {who}\n"
+        f"🆔 ID: {chat_id}\n"
+        f"💬 {text}\n"
+        f"📊 Total messages: {rec['count']}"
+    )
+    send_message(OWNER_ID, notify)
+
+
+def users_report() -> str:
+    if not seen_users:
+        return "👥 Abhi koi user nahi mila."
+    lines = [f"👥 Bot users ({len(seen_users)})\n"]
+    for i, (cid, rec) in enumerate(sorted(seen_users.items(), key=lambda kv: -kv[1]["count"]), 1):
+        u = f" (@{rec['username']})" if rec.get("username") else ""
+        lines.append(f"{i}. {rec['name']}{u}\n   ID: {cid} | messages: {rec['count']} | last: {rec['last']}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
 # Keyboards
 # ---------------------------------------------------------------------------
 def inline(rows):
@@ -171,7 +225,8 @@ INTRO = (
     "• Bold / Italic / Monospace / Sans\n"
     "• Small Caps, Upside Down, Circled, aur bahut kuch\n\n"
     "Har style ke button pe tap karke uska poora text alag message me copy kar sakte ho.\n\n"
-    "Commands: /start  /help  /styles  /about  /cancel"
+    "Commands: /start  /help  /styles  /about  /cancel\n"
+    "Owner: /users (kaun kaun bot use kar raha hai)"
 )
 
 HELP = (
@@ -255,6 +310,7 @@ def handle_text(msg: dict):
     if not text:
         return
     log.info("text from %s: %r", chat_id, text[:60])
+    record_and_notify(msg)
 
     if text.startswith("/"):
         cmd = text.split()[0].split("@")[0].lower()
@@ -265,6 +321,11 @@ def handle_text(msg: dict):
             send_all(chat_id, user_texts[chat_id])
         elif cmd == "/about":
             send_message(chat_id, ABOUT, parse_mode="Markdown")
+        elif cmd == "/users":
+            if chat_id == OWNER_ID:
+                send_message(chat_id, users_report())
+            else:
+                send_message(chat_id, "Ye command sirf owner ke liye hai.")
         elif cmd == "/cancel":
             user_texts.pop(chat_id, None)
             send_message(chat_id, "✅ Cleared. Naya text bhejo.", parse_mode="Markdown")
@@ -322,6 +383,7 @@ def handle_update(update: dict):
         if "text" in msg:
             handle_text(msg)
         else:
+            record_and_notify(msg)
             send_message(
                 msg["chat"]["id"],
                 "Mujhe text bhejo (photo/sticker nahi).",
