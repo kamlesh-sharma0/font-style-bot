@@ -18,6 +18,7 @@ bot.seen_users.clear()
 bot.tracked_msgs.clear()
 bot.incoming_msgs.clear()
 bot.pending_broadcast.clear()
+bot.notification_msgs.clear()
 
 # /start
 bot.handle_text({"chat": {"id": 1}, "text": "/start"})
@@ -133,6 +134,31 @@ bot.handle_text({
 })
 assert not [c for c in calls[n:] if c[0] == "sendMessage" and c[1]["chat_id"] == 55
             and "hack" in c[1]["text"]]
+
+# notification message pe reply = asli user ko DM (sabse common case)
+bot.notification_msgs[7777] = 44
+n = len(calls)
+bot.handle_text({
+    "chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID, "first_name": "Owner"},
+    "text": "notification pe reply", "reply_to_message": {"message_id": 7777},
+})
+dms = [c for c in calls[n:] if c[0] == "sendMessage" and c[1]["chat_id"] == 44]
+assert dms and "notification pe reply" in dms[0][1]["text"]
+assert not [c for c in calls[n:] if c[0] == "editMessageText"]
+
+# force-reply broadcast input (reply_to_message ke saath) ab intercept nahi hota
+bot.seen_users.clear()
+bot.seen_users[11] = {"name": "U1", "username": "", "count": 1, "last": ""}
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/broadcast"})
+assert bot.OWNER_ID in bot.pending_broadcast
+n = len(calls)
+bot.handle_text({
+    "chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID},
+    "text": "broadcast via force reply", "reply_to_message": {"message_id": 7777},
+})
+assert not [c for c in calls[n:] if c[0] == "editMessageText"]
+assert any(c[0] == "sendMessage" and c[1]["chat_id"] == 11
+           and "broadcast via force reply" in c[1]["text"] for c in calls[n:])
 
 # broadcast: sab users ko message (force-reply flow)
 bot.seen_users.clear()
