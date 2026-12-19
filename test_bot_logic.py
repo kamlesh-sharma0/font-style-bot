@@ -51,15 +51,17 @@ long_text = "H" * 2000
 long_msg = bot.all_styles_text(long_text)
 assert len(long_msg) < 4096, len(long_msg)
 
-# /owner button aur command sabko dikhte hain, owner ID ke saath
+# /owner command aur 👤 Owner button SIRF owner ko dikhte hain
 n = len(calls)
 bot.handle_text({"chat": {"id": 55}, "from": {"id": 55}, "text": "/owner"})
-own = [c for c in calls[n:] if c[0] == "sendMessage" and c[1]["chat_id"] == 55][0][1]
-assert "8607810430" in own["text"] and "tg://user?id=8607810430" in own["text"]
-assert own.get("parse_mode") == "HTML"
+assert "sirf owner" in [c for c in calls[n:] if c[0] == "sendMessage" and c[1]["chat_id"] == 55][0][1]["text"]
 bot.handle_text({"chat": {"id": 55}, "from": {"id": 55}, "text": "hello"})
 kb2 = json.loads([c for c in calls if c[0] == "sendMessage"][-1][1]["reply_markup"])
-assert any(b.get("callback_data") == "owner" for row in kb2["inline_keyboard"] for b in row)
+assert not any(b.get("callback_data") in ("owner", "edit:menu")
+               for row in kb2["inline_keyboard"] for b in row)
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/owner"})
+own = [c for c in calls if c[0] == "sendMessage" and c[1]["chat_id"] == bot.OWNER_ID][-1][1]
+assert "@KAMLESHMODZZ" in own["text"] and "8607810430" in own["text"]
 
 # owner notification: any user's message reaches owner with identity + content
 bot.seen_users.clear()
