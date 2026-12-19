@@ -4,8 +4,18 @@ import json
 import bot
 
 calls = []
-bot.api = lambda m, p=None, retries=3: (calls.append((m, p)), {"ok": True})[1]
+_counter = [0]
+
+
+def fake_api(m, p=None, retries=3):
+    calls.append((m, p))
+    _counter[0] += 1
+    return {"ok": True, "result": {"message_id": 1000 + _counter[0]}}
+
+
+bot.api = fake_api
 bot.seen_users.clear()
+bot.tracked_msgs.clear()
 
 # /start
 bot.handle_text({"chat": {"id": 1}, "text": "/start"})
