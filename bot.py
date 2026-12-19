@@ -21,6 +21,7 @@ import logging
 import os
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -65,6 +66,23 @@ def api(method: str, params: dict | None = None, retries: int = 3):
                 log.warning("API %s error: %s", method, body.get("description"))
                 return body
             return body
+        except urllib.error.HTTPError as exc:
+            # Telegram flood control: 429 ke saath retry_after seconds milte hain.
+            # Purane "20 alag messages" wale flow me yahi reason tha ki kuch fonts nahi dikhte the.
+            wait = 1 + attempt
+            try:
+                err = json.loads(exc.read().decode("utf-8"))
+                wait = max(wait, int(err.get("parameters", {}).get("retry_after", wait)) + 1)
+            except Exception:  # noqa: BLE001
+                pass
+            log.warning("API %s HTTP %d, retry in %ss", method, exc.code, wait)
+            if exc.code == 429 and attempt < retries - 1:
+                time.sleep(wait)
+                continue
+            if attempt < retries - 1 and exc.code >= 500:
+                time.sleep(wait)
+                continue
+            return {"ok": False, "description": f"HTTP {exc.code}"}
         except Exception as exc:  # noqa: BLE001
             log.warning("API %s attempt %d failed: %s", method, attempt + 1, exc)
             if attempt < retries - 1:
@@ -135,10 +153,10 @@ def page_keyboard(page: int, total_pages: int):
     return inline(rows)
 
 
-def back_keyboard(page: int):
+def back_keyboard(_page: int = 0):
     return inline([[
-        {"text": "◀ Back to styles", "callback_data": f"p:{page}"},
-        {"text": "📋 All", "callback_data": "all"},
+        {"text": "◀ Saare fonts", "callback_data": "all"},
+        {"text": "🔄 New text", "callback_data": "new"},
     ]])
 
 
@@ -147,21 +165,22 @@ def back_keyboard(page: int):
 # ---------------------------------------------------------------------------
 INTRO = (
     "✨ *Font Style Bot*\n\n"
-    "Mujhe koi bhi text bhejo — main usse 20 alag Unicode fonts me badal ke bhejta hoon:\n"
+    "Mujhe koi bhi text bhejo — main usse 20 alag Unicode fonts me badal ke, "
+    "SAB EK HI MESSAGE ME bhej deta hoon:\n"
     "• Elegant Serif, Script, Fraktur, Double-struck\n"
     "• Bold / Italic / Monospace / Sans\n"
     "• Small Caps, Upside Down, Circled, aur bahut kuch\n\n"
-    "Bas text likho aur bhejo. Har style ko tap karke alag message me copy kar sakte ho.\n\n"
+    "Har style ke button pe tap karke uska poora text alag message me copy kar sakte ho.\n\n"
     "Commands: /start  /help  /styles  /about  /cancel"
 )
 
 HELP = (
     "📖 *Kaise use karein*\n\n"
     "1. Mujhe text bhejo (kuch bhi).\n"
-    "2. Main 20 fonts ka list dikhata hoon — har page par 5.\n"
-    "3. Kisi style ke button pe tap karo → wo style alag message me aata hai (long-press se copy).\n"
-    "4. '📋 All' se sab styles ek-ek karke mil jate hain.\n"
-    "5. '🔄 New text' se naya text bhejne ko kaha jata hai.\n\n"
+    "2. Main SAARE 20 fonts ek hi message me dikhata hoon — kuch bhi chhupa nahi.\n"
+    "3. Kisi style ke button pe tap karo → wo style POORA text ke saath alag message me aata hai "
+    "(long-press → Copy).\n"
+    "4. '🔄 New text' se naya text bhejne ko kaha jata hai.\n\n"
     "ℹ️ Ye sirf Unicode hai — text kisi bhi app me copy-paste hota hai, image nahi."
 )
 
@@ -181,6 +200,42 @@ def page_text(page: int) -> str:
         preview = fn("Aa gaya bhai")
         lines.append(f"*{i + 1}. {name}*\n{preview}\n")
     return "\n".join(lines)
+
+
+def all_styles_text(text: str) -> str:
+    """Saare 20 styles EK message me. Preview truncate kiya jata hai taaki
+    Telegram ki 4096-character limit ke andar rahe."""
+    max_chars = 160  # per style preview (20 * 160 ~ 3200 + labels < 4096)
+    lines = [f"✨ Saare {len(fonts.STYLES)} fonts ek saath:\n"]
+    for i, (name, fn) in enumerate(fonts.STYLES, 1):
+        styled = fn(text)
+        if len(styled) > max_chars:
+            styled = styled[:max_chars] + "…"
+        lines.append(f"{i}. {name}\n{styled}\n")
+    lines.append("\n👇 Kisi bhi style ke button pe tap karo — uska POORA text alag message me milega (long-press → Copy).")
+    return "\n".join(lines)
+
+
+def all_keyboard():
+    """Saare 20 styles ke buttons, 2 per row."""
+    rows = []
+    for i in range(0, len(fonts.STYLES), 2):
+        row = []
+        for j in (i, i + 1):
+            if j < len(fonts.STYLES):
+                row.append({"text": f"{j + 1}. {fonts.STYLES[j][0]}", "callback_data": f"s:{j}"})
+        rows.append(row)
+    rows.append([
+        {"text": "🔄 New text", "callback_data": "new"},
+        {"text": "ℹ️ Help", "callback_data": "help"},
+    ])
+    return inline(rows)
+
+
+def send_all(chat_id, text, message_id=None):
+    if message_id:
+        return edit_message(chat_id, message_id, all_styles_text(text), all_keyboard())
+    return send_message(chat_id, all_styles_text(text), all_keyboard())
 
 
 def send_page(chat_id, page, message_id=None, parse_mode="Markdown"):
@@ -207,7 +262,7 @@ def handle_text(msg: dict):
             send_message(chat_id, INTRO if cmd == "/start" else HELP, parse_mode="Markdown")
         elif cmd == "/styles":
             user_texts[chat_id] = "Aa gaya bhai"
-            send_page(chat_id, 0)
+            send_all(chat_id, user_texts[chat_id])
         elif cmd == "/about":
             send_message(chat_id, ABOUT, parse_mode="Markdown")
         elif cmd == "/cancel":
@@ -217,10 +272,9 @@ def handle_text(msg: dict):
             send_message(chat_id, "Samajh nahi aaya. /help dekho.", parse_mode="Markdown")
         return
 
-    # Plain text -> store + show styles
+    # Plain text -> store + show ALL styles in one message
     user_texts[chat_id] = text
-    send_message(chat_id, f"✅ Text mil gaya: *{_esc(text[:40])}*", parse_mode="Markdown")
-    send_page(chat_id, 0)
+    send_all(chat_id, text)
 
 
 def _esc(s: str) -> str:
@@ -249,13 +303,12 @@ def handle_callback(cb: dict):
     elif data.startswith("s:"):
         idx = int(data.split(":")[1])
         name, fn = fonts.STYLES[idx]
-        total_pages = (len(fonts.STYLES) + PAGE_SIZE - 1) // PAGE_SIZE
-        page = idx // PAGE_SIZE
-        out = f"{fn(text)}"
-        send_message(chat_id, out, reply_markup=back_keyboard(page))
+        out = fn(text)
+        send_message(chat_id, out, reply_markup=back_keyboard())
     elif data == "all":
-        for name, styled in fonts.all_styles(text):
-            send_message(chat_id, f"{name}: {styled}")
+        # Ek hi message me saare fonts (20 alag messages se Telegram rate-limit
+        # ki wajah se kuch fonts nahi dikhte the).
+        send_all(chat_id, text, message_id=message_id)
     elif data == "new":
         user_texts.pop(chat_id, None)
         edit_message(chat_id, message_id, "✍️ Naya text bhejo.", parse_mode="Markdown")
