@@ -18,6 +18,8 @@ font-style-bot/
 ├── fonts.py          # 20 Unicode font converters + catalogue
 ├── test_fonts.py     # local font test (koi token nahi chahiye)
 ├── test_bot_logic.py # handler test (API mocked, token nahi chahiye)
+├── text_editor.py    # owner-only editable texts + Premium emoji -> HTML
+├── test_text_editor.py # editor tests (UTF-16 offsets, owner gating, save/reset)
 ├── requirements.txt  # empty (stdlib only)
 ├── Dockerfile        # Render / kisi bhi Docker host ke liye
 └── README.md
@@ -71,7 +73,38 @@ docker run -e TELEGRAM_BOT_TOKEN="..." -p 8000:8000 fontbot
 | `/styles` | Style catalogue dikhata hai |
 | `/about` | Bot ke baare me |
 | `/users` | **Owner only** — kaun-kaun bot use kar raha hai (name, username, ID, message count) |
+| `/edit` | **Owner only** — bot texts edit karo (Telegram Premium emoji ke saath) |
+| `/editreset <slot>` | **Owner only** — us slot ko default par wapas karo |
 | `/cancel` | Store kiya hua text clear karta hai |
+
+## Owner-only text editor + Telegram Premium emoji ✏️
+
+Sirf owner (`OWNER_CHAT_ID`) ko keyboard me **✏️ Edit text (Premium emoji)** button
+dikhta hai — baaki users ko nahi. `/edit` bhi sirf owner kaam karega.
+
+**Flow:**
+1. `/edit` ya **✏️ Edit text** button dabao → editable slots ka menu:
+   `welcome` (/start), `help` (/help), `about` (/about), `no_text`, `unknown`.
+2. Jis slot ko badalna hai uspe tap karo → bot force-reply prompt bhejega.
+3. Naya text bhejo — **Telegram Premium custom emoji ke saath** (bold/italic/link bhi).
+4. Bot use HTML me save karke preview bhejega (custom emoji render hogi).
+5. `↩️ Default` ya `/editreset <slot>` se wapas default.
+
+**Kaise kaam karta hai:**
+- Incoming `entities` me `custom_emoji` type hota hai (`custom_emoji_id`).
+- Use `<tg-emoji emoji-id="...">fallback</tg-emoji>` me convert karke `bot_texts.json`
+  me store karte hain; bhejte waqt `parse_mode=HTML` → asli custom emoji dikti hai.
+- UTF-16 offsets ko Python indices me convert kiya gaya hai (astral emoji 2 units hoti hain).
+- Bold/italic/underline/strike/code/pre/spoiler/text_link bhi preserve hote hain;
+  overlapping entities skip ki jati hain taaki HTML valid rahe.
+- Placeholders available: `{name}`, `{chat_id}`.
+
+**Zaroori condition:** Telegram custom emoji tab dikhti hai jab **bot owner ke paas
+Telegram Premium** ho aur bot direct private/group chat me message bheje. Jin clients
+me support nahi hai wahan fallback emoji dikhega.
+
+**Storage:** `bot_texts.json` (app folder me). Render free tier par filesystem ephemeral
+hai → restart/redeploy par edits reset ho jate hain. Persistent chahiye to DB add karna hoga.
 
 ## Owner notification (new)
 
