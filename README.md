@@ -116,6 +116,22 @@ Owner ke alava kisi ko 👤 Owner / /users / add-editor buttons nahi dikte.
 4. Bot use HTML me save karke preview bhejega (custom emoji render hogi).
 5. `/editreset` hata diya gaya hai — wapas default chahiye to `/edit` se dobara default text bhejo.
 
+## Reply karke wahi message edit karo 💡
+
+Bot ne koi bhi message bheji ho (welcome, preview, owner info, unknown reply...) aur usme
+kami lage to **usi message ko reply karke** naya text bhej do — bot `editMessageText` se
+**usi jagah** message update kar dega ("wahi par edit ho jaye"). Agar message kisi editable
+slot (`welcome`, `owner`, `no_text`, `unknown`) ki thi to naya text DB me bhi save ho jata hai.
+
+- Ye sirf owner aur owner-dwara add kiye editors kar sakte hain; baaki users ka reply ignore hota hai.
+- Naya text Premium emoji ke saath bhej sakte ho (wahi HTML conversion).
+
+## Editor ko command menu me `/edit`
+
+Jise bhi `/addeditor` se add kiya jata hai, uske chat me `/edit` command apne command
+menu me aa jata hai (chat-scope se). `/users`, `/addeditor`, `/deleditor` etc. sirf owner
+ke menu me rehte hain. Bot restart/deploy par ye scopes DB se dobara apply ho jate hain.
+
 **Kaise kaam karta hai:**
 - Incoming `entities` me `custom_emoji` type hota hai (`custom_emoji_id`).
 - Use `<tg-emoji emoji-id="...">fallback</tg-emoji>` me convert karke `bot_texts.json`
