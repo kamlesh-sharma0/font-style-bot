@@ -69,13 +69,26 @@ docker run -e TELEGRAM_BOT_TOKEN="..." -p 8000:8000 fontbot
 | Command | Kaam |
 |---|---|
 | `/start` | Welcome + intro |
-| `/help` | Kaise use karein |
 | `/styles` | Style catalogue dikhata hai |
-| `/about` | Bot ke baare me |
+| `/owner` | **Sabko dikhta hai** — 👤 Owner button bhi, jisme owner ID aur contact link |
 | `/users` | **Owner only** — kaun-kaun bot use kar raha hai (name, username, ID, message count) |
 | `/edit` | **Owner only** — bot texts edit karo (Telegram Premium emoji ke saath) |
 | `/editreset <slot>` | **Owner only** — us slot ko default par wapas karo |
-| `/cancel` | Store kiya hua text clear karta hai |
+
+## 👤 Owner option
+
+Har user ke keyboard me **👤 Owner** button aur `/owner` command hota hai. Ye message
+sabko dikta hai aur isme owner ka Telegram ID (`8607810430`) aur contact link hota hai:
+
+```
+👤 Owner
+
+🆔 Telegram ID: 8607810430
+📩 Contact: Message owner
+```
+
+Koi bhi user ispe tap karke owner se direct contact kar sakta hai. Ye text bhi `/edit`
+se (Premium emoji ke saath) badla ja sakta hai — slot: `owner`.
 
 ## Owner-only text editor + Telegram Premium emoji ✏️
 
@@ -84,7 +97,7 @@ dikhta hai — baaki users ko nahi. `/edit` bhi sirf owner kaam karega.
 
 **Flow:**
 1. `/edit` ya **✏️ Edit text** button dabao → editable slots ka menu:
-   `welcome` (/start), `help` (/help), `about` (/about), `no_text`, `unknown`.
+   `welcome` (/start), `owner` (/owner), `no_text`, `unknown`.
 2. Jis slot ko badalna hai uspe tap karo → bot force-reply prompt bhejega.
 3. Naya text bhejo — **Telegram Premium custom emoji ke saath** (bold/italic/link bhi).
 4. Bot use HTML me save karke preview bhejega (custom emoji render hogi).
