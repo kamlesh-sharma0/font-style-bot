@@ -70,7 +70,27 @@ docker run -e TELEGRAM_BOT_TOKEN="..." -p 8000:8000 fontbot
 | `/help` | Kaise use karein |
 | `/styles` | Style catalogue dikhata hai |
 | `/about` | Bot ke baare me |
+| `/users` | **Owner only** — kaun-kaun bot use kar raha hai (name, username, ID, message count) |
 | `/cancel` | Store kiya hua text clear karta hai |
+
+## Owner notification (new)
+
+Jab bhi koi user bot ko message karega, owner (`OWNER_CHAT_ID`, default `8607810430`)
+ko turant ek notification jayegi:
+
+```
+🔔 Bot message
+👤 Ravi Kumar (@ravi_k)
+🆔 ID: 123456789
+💬 Jo bhi message bheja
+📊 Total messages: 3
+```
+
+- Owner ki apni messages par notification nahi jati (loop/se spam se bachne ke liye).
+- `/users` owner ko sab users ka list deta hai (name, username, ID, kitne messages, last seen).
+- Tracking in-memory hai → Render restart par list clear ho jati hai (notifications Telegram me
+  hamesha rehti hain). Persistent chahiye to DB add kar sakte hain.
+- Photo/sticker jaise non-text messages bhi notify hote hain (`[photo]` etc.).
 
 ## Use flow
 1. Bot ko koi bhi text bhejo.
