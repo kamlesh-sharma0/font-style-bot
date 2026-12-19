@@ -78,7 +78,6 @@ docker run -e TELEGRAM_BOT_TOKEN="..." -p 8000:8000 fontbot
 | `/owner` | 👤 Owner info (@KAMLESHMODZZ + ID) |
 | `/users` | kaun-kaun bot use kar raha hai |
 | `/edit` | bot texts edit karo (Premium emoji ke saath) |
-| `/editreset <slot>` | slot ko default par wapas karo |
 | `/editors` | add kiye gaye editors ki list |
 | `/addeditor <id/@user>` | naya editor add karo |
 | `/deleditor <id/@user>` | editor hatao |
@@ -115,7 +114,7 @@ Owner ke alava kisi ko 👤 Owner / /users / add-editor buttons nahi dikte.
 2. Jis slot ko badalna hai uspe tap karo → bot force-reply prompt bhejega.
 3. Naya text bhejo — **Telegram Premium custom emoji ke saath** (bold/italic/link bhi).
 4. Bot use HTML me save karke preview bhejega (custom emoji render hogi).
-5. `↩️ Default` ya `/editreset <slot>` se wapas default.
+5. `/editreset` hata diya gaya hai — wapas default chahiye to `/edit` se dobara default text bhejo.
 
 **Kaise kaam karta hai:**
 - Incoming `entities` me `custom_emoji` type hota hai (`custom_emoji_id`).
