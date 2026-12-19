@@ -74,11 +74,15 @@ docker run -e TELEGRAM_BOT_TOKEN="..." -p 8000:8000 fontbot
 
 ## Use flow
 1. Bot ko koi bhi text bhejo.
-2. Bot 20 styles ka page dikhata hai (5 per page, Next/Prev buttons).
-3. Kisi style ke button pe tap karo → wo style **alag message** me aata hai
-   (long-press → Copy kar sakte ho).
-4. **📋 All** se sab 20 styles ek-ek karke mil jate hain.
-5. **🔄 New text** se naya text bhejne ko keh deta hai.
+2. Bot **saare 20 fonts ek hi message me** dikhata hai (koi font chhupa nahi).
+3. Har style ka button hota hai → tap karo → uska **poora text** alag message me
+   milta hai (long-press → Copy kar sakte ho).
+4. **🔄 New text** se naya text bhejne ko keh deta hai.
+5. Purane page buttons (Next/Prev) bhi kaam karte hain, par default view ab "sab ek saath" hai.
+
+> **Note:** Pehle "📋 All" 20 alag messages bhejta tha — Telegram flood control
+> (HTTP 429 `retry_after`) ki wajah se kuch fonts user tak nahi pahunchte the.
+> Ab sab kuch ek message me hai + API helper 429 ko `retry_after` ke saath handle karta hai.
 
 ## Styles (20)
 Bold Serif, Italic Serif, Bold Italic, Elegant Script, Bold Script, Fraktur,
