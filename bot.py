@@ -57,6 +57,8 @@ seen_users: dict[int, dict] = {}
 pending_edit: dict[int, str] = {}
 pending_add: set[int] = set()
 pending_del: set[int] = set()
+# bot ki bheji gayi messages -> reply karke wahi edit karne ke liye
+tracked_msgs: dict[int, dict] = {}
 
 
 def can_edit(chat_id) -> bool:
@@ -67,6 +69,41 @@ def can_edit(chat_id) -> bool:
 def deny(chat_id):
     """Non-owner ko ye bhi nahi batate ki owner option maujood hai."""
     return send_message(chat_id, editor.get_text("unknown"), parse_mode="HTML")
+
+
+# ---------------------------------------------------------------------------
+# Per-chat command scopes: owner / editor / public
+# ---------------------------------------------------------------------------
+PUBLIC_CMDS = [
+    {"command": "start", "description": "Welcome message"},
+    {"command": "styles", "description": "Saare 20 fonts"},
+]
+OWNER_CMDS = PUBLIC_CMDS + [
+    {"command": "owner", "description": "Owner info (@KAMLESHMODZZ)"},
+    {"command": "edit", "description": "Edit bot texts"},
+    {"command": "users", "description": "Users/kitne messages/kitne editors"},
+    {"command": "editors", "description": "Editors list"},
+    {"command": "addeditor", "description": "Naya editor add karo"},
+    {"command": "deleditor", "description": "Editor hatao"},
+]
+EDITOR_CMDS = PUBLIC_CMDS + [
+    {"command": "edit", "description": "Edit bot texts"},
+]
+
+
+def set_cmds(cmds, scope=None):
+    params = {"commands": json.dumps(cmds)}
+    if scope:
+        params["scope"] = json.dumps(scope)
+    return api("setMyCommands", params)
+
+
+def apply_command_scopes():
+    set_cmds(PUBLIC_CMDS)
+    set_cmds(OWNER_CMDS, {"type": "chat", "chat_id": OWNER_ID})
+    for e in editor.get_editors():
+        set_cmds(EDITOR_CMDS, {"type": "chat", "chat_id": e["id"]})
+    log.info("command scopes applied: owner + %d editors", len(editor.get_editors()))
 
 
 # ---------------------------------------------------------------------------
@@ -123,13 +160,19 @@ def get_updates(offset: int | None):
     return body.get("result", [])
 
 
-def send_message(chat_id, text, reply_markup=None, parse_mode=None):
+def send_message(chat_id, text, reply_markup=None, parse_mode=None, slot=None):
     params = {"chat_id": chat_id, "text": text}
     if reply_markup is not None:
         params["reply_markup"] = json.dumps(reply_markup)
     if parse_mode:
         params["parse_mode"] = parse_mode
-    return api("sendMessage", params)
+    res = api("sendMessage", params)
+    # Reply-to-message se in-place edit ke liye har bot message track karte hain
+    if res.get("ok"):
+        mid = res.get("result", {}).get("message_id")
+        if mid:
+            tracked_msgs[mid] = {"chat_id": chat_id, "slot": slot}
+    return res
 
 
 def edit_message(chat_id, message_id, text, reply_markup=None, parse_mode=None):
@@ -336,7 +379,9 @@ def edit_menu(chat_id, message_id=None, is_owner=False):
         "✏️ <b>Edit text</b> — ye option owner aur owner-dwara add kiye gaye "
         "editors hi dekh sakte hain.\n"
         "Jis slot ko badalna hai uspe tap karo. Naya text Telegram Premium emoji "
-        "ke saath bhej sakte ho."
+        "ke saath bhej sakte ho.\n\n"
+        "💡 Agar bot ki kisi message me kami ho to usi message ko reply karke naya "
+        "text bhejo — wo message wahi par edit ho jayegi."
     )
     if message_id:
         return edit_message(chat_id, message_id, txt, inline(rows), parse_mode="HTML")
@@ -364,7 +409,7 @@ def edit_preview(chat_id, slot):
         [{"text": "◀ Edit menu", "callback_data": "edit:menu"}],
         [{"text": "◀ Saare fonts", "callback_data": "all"}],
     ])
-    return send_message(chat_id, "✅ Saved (preview):\n\n" + preview, kb, parse_mode="HTML")
+    return send_message(chat_id, "✅ Saved (preview):\n\n" + preview, kb, parse_mode="HTML", slot=slot)
 
 
 def editors_report() -> str:
@@ -402,8 +447,16 @@ def add_editor_flow(owner_chat, arg: str):
         send_message(owner_chat, "Owner ke liye alag se add karne ki zarurat nahi hai.", parse_mode="HTML")
         return
     if editor.add_editor(uid):
+        set_cmds(EDITOR_CMDS, {"type": "chat", "chat_id": uid})
         send_message(owner_chat, f"✅ Editor add ho gaya: <code>{uid}</code>", parse_mode="HTML")
-        send_message(uid, "🎉 Tumhe is bot ke texts edit karne ki ijazat mil gayi hai. /edit bhejo.", parse_mode="HTML")
+        send_message(
+            uid,
+            "🎉 Tumhe is bot ke texts edit karne ki ijazat mil gayi hai. "
+            "/edit bhejo ya Edit button dabao.\n\n"
+            "💡Tip: Bot ki kisi bhi message ko reply karke bhi naya text bhej sakte ho — "
+            "wo message wahi edit ho jayegi.",
+            parse_mode="HTML",
+        )
     else:
         send_message(owner_chat, f"Ye user pehle se editor hai: <code>{uid}</code>", parse_mode="HTML")
 
@@ -414,6 +467,7 @@ def remove_editor_flow(owner_chat, arg: str):
         send_message(owner_chat, "ID ya @username do. Jaise: <code>/deleditor 123456789</code>", parse_mode="HTML")
         return
     if editor.remove_editor(uid):
+        set_cmds(PUBLIC_CMDS, {"type": "chat", "chat_id": uid})
         send_message(owner_chat, f"✅ Editor hata diya gaya: <code>{uid}</code>", parse_mode="HTML")
     else:
         send_message(owner_chat, f"Ye user editor list me nahi tha: <code>{uid}</code>", parse_mode="HTML")
@@ -437,6 +491,32 @@ def handle_edit_reply(msg):
 # ---------------------------------------------------------------------------
 # Handlers
 # ---------------------------------------------------------------------------
+def handle_reply_edit(msg: dict) -> bool:
+    """Bot ki kisi message ko reply karke usi message me naya text edit karo."""
+    repl = msg.get("reply_to_message") or {}
+    mid = repl.get("message_id")
+    info = tracked_msgs.get(mid)
+    if not info:
+        return False
+    chat_id = msg["chat"]["id"]
+    if info.get("chat_id") != chat_id or not can_edit(chat_id):
+        return False
+    raw = (msg.get("text") or "").strip()
+    if not raw:
+        return False
+    html_text = editor.entities_to_html(msg.get("text"), msg.get("entities") or [])
+    slot = info.get("slot")
+    if slot:
+        editor.set_text(slot, html_text)
+    kb = inline([
+        [{"text": "◀ Edit menu", "callback_data": "edit:menu"}],
+        [{"text": "◀ Saare fonts", "callback_data": "all"}],
+    ])
+    edit_message(chat_id, mid, "✅ Updated (reply se edit):\n\n" + html_text, kb, parse_mode="HTML")
+    log.info("reply-edit message %s slot %s", mid, slot)
+    return True
+
+
 def handle_text(msg: dict):
     chat_id = msg["chat"]["id"]
     text = (msg.get("text") or "").strip()
@@ -444,6 +524,10 @@ def handle_text(msg: dict):
         return
     log.info("text from %s: %r", chat_id, text[:60])
     record_and_notify(msg)
+
+    # Bot message ko reply karke wahi edit (sabse pehle)
+    if msg.get("reply_to_message") and handle_reply_edit(msg):
+        return
 
     # Owner ke add/remove-editor force-reply flows sabse pehle
     if chat_id in pending_add:
@@ -467,10 +551,10 @@ def handle_text(msg: dict):
     if text.startswith("/"):
         cmd = text.split()[0].split("@")[0].lower()
         if cmd == "/start":
-            send_message(chat_id, editor.get_text("welcome", name=who, chat_id=chat_id), parse_mode="HTML")
+            send_message(chat_id, editor.get_text("welcome", name=who, chat_id=chat_id), parse_mode="HTML", slot="welcome")
         elif cmd == "/owner":
             if is_owner:
-                send_message(chat_id, editor.get_text("owner", owner_id=OWNER_ID), parse_mode="HTML")
+                send_message(chat_id, editor.get_text("owner", owner_id=OWNER_ID), parse_mode="HTML", slot="owner")
             else:
                 deny(chat_id)
         elif cmd == "/styles":
@@ -498,7 +582,7 @@ def handle_text(msg: dict):
             else:
                 deny(chat_id)
         else:
-            send_message(chat_id, editor.get_text("unknown", name=who, chat_id=chat_id), parse_mode="HTML")
+            send_message(chat_id, editor.get_text("unknown", name=who, chat_id=chat_id), parse_mode="HTML", slot="unknown")
         return
 
     # Plain text -> store + show ALL styles in one message
@@ -584,7 +668,7 @@ def handle_callback(cb: dict):
         edit_message(chat_id, message_id, "✍️ Naya text bhejo.", parse_mode="HTML")
     elif data == "owner":
         if is_owner:
-            send_message(chat_id, editor.get_text("owner", owner_id=OWNER_ID), parse_mode="HTML")
+            send_message(chat_id, editor.get_text("owner", owner_id=OWNER_ID), parse_mode="HTML", slot="owner")
         else:
             deny(chat_id)
 
@@ -600,6 +684,7 @@ def handle_update(update: dict):
                 msg["chat"]["id"],
                 editor.get_text("no_text", chat_id=msg["chat"]["id"]),
                 parse_mode="HTML",
+                slot="no_text",
             )
     elif "callback_query" in update:
         handle_callback(update["callback_query"])
@@ -652,6 +737,7 @@ def main():
     except Exception as exc:  # noqa: BLE001
         log.warning("DB unavailable, local fallback: %s", exc)
 
+    apply_command_scopes()
     start_health_server()
     log.info("Polling started...")
     offset = None
