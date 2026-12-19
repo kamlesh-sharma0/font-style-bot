@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Token-free tests for owner-only text editor + Premium emoji -> HTML."""
+import json
+import os
+import tempfile
+
+import bot
+import text_editor as editor
+
+calls = []
+bot.api = lambda m, p=None, retries=3: (calls.append((m, p)), {"ok": True})[1]
+
+tmp = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
+tmp.close()
+os.unlink(tmp.name)
+editor.STORE = tmp.name
+bot.seen_users.clear()
+bot.user_texts.clear()
+bot.pending_edit.clear()
+
+# --- UTF-16 offsets + custom emoji -----------------------------------------
+# "A😀B": A=0..1, 😀=1..3 (UTF-16), B=3..4 -> Python indices 0,1,2
+ents = [
+    {"type": "custom_emoji", "offset": 1, "length": 2, "custom_emoji_id": "98765"},
+    {"type": "bold", "offset": 3, "length": 1},
+]
+out = editor.entities_to_html("A😀B", ents)
+assert out == 'A<tg-emoji emoji-id="98765">😀</tg-emoji><b>B</b>', out
+
+# escaping aur text_link
+out2 = editor.entities_to_html(
+    "<b> & hi",
+    [{"type": "text_link", "offset": 0, "length": 2, "url": "https://x.com/?a=1&b=2"}],
+)
+assert out2.startswith('<a href="https://x.com/?a=1&amp;b=2">'), out2
+assert "&lt;" in out2 and "&gt;" in out2 and "&amp;" in out2
+
+# --- non-owner ko edit button nahi dikhta ---------------------------------
+bot.handle_text({"chat": {"id": 55}, "from": {"id": 55, "first_name": "User"}, "text": "hello"})
+kb = json.loads([c for c in calls if c[0] == "sendMessage"][-1][1]["reply_markup"])
+assert not any(b.get("callback_data", "").startswith("edit") for row in kb["inline_keyboard"] for b in row)
+
+# --- owner-only /edit + button ---------------------------------------------
+bot.handle_text({"chat": {"id": 55}, "from": {"id": 55}, "text": "/edit"})
+assert "sirf owner" in [c for c in calls if c[0] == "sendMessage"][-1][1]["text"]
+
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID, "first_name": "Owner"}, "text": "/styles"})
+kb = json.loads([c for c in calls if c[0] == "sendMessage"][-1][1]["reply_markup"])
+assert any(b.get("callback_data") == "edit:menu" for row in kb["inline_keyboard"] for b in row)
+
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/edit"})
+menu = [c for c in calls if c[0] == "sendMessage"][-1][1]
+assert "edit:welcome" in json.dumps(menu.get("reply_markup"))
+
+# forged callback from non-owner is rejected
+n = len(calls)
+bot.handle_callback({"id": "cb0", "data": "edit:welcome",
+                     "message": {"chat": {"id": 55}, "message_id": 1}})
+assert "sirf owner" in [c for c in calls[n:] if c[0] == "sendMessage"][0][1]["text"]
+
+# --- edit flow: menu -> force reply -> save Premium emoji text -------------
+bot.handle_callback({"id": "cb1", "data": "edit:welcome",
+                     "message": {"chat": {"id": bot.OWNER_ID}, "message_id": 2}})
+assert bot.pending_edit[bot.OWNER_ID] == "welcome"
+prompt = [c for c in calls if c[0] == "sendMessage"][-1][1]
+assert json.loads(prompt["reply_markup"]).get("force_reply") is True
+
+new_text = "Welcome 😀 Premium"
+bot.handle_text({
+    "chat": {"id": bot.OWNER_ID},
+    "from": {"id": bot.OWNER_ID, "first_name": "Owner"},
+    "text": new_text,
+    "entities": [
+        {"type": "custom_emoji", "offset": 8, "length": 2, "custom_emoji_id": "55511"},
+        {"type": "bold", "offset": 0, "length": 7},
+    ],
+})
+assert bot.OWNER_ID not in bot.pending_edit
+saved = editor.get_text("welcome")
+assert '<tg-emoji emoji-id="55511">' in saved, saved
+assert "<b>Welcome</b> " in saved, saved
+
+# /start now uses saved text with HTML parse_mode
+n = len(calls)
+bot.handle_text({"chat": {"id": 55}, "from": {"id": 55}, "text": "/start"})
+start = [c for c in calls[n:] if c[0] == "sendMessage" and c[1]["chat_id"] == 55][0][1]
+assert start["text"] == saved and start.get("parse_mode") == "HTML"
+
+# reset to default
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/editreset welcome"})
+assert editor.get_text("welcome") == editor.DEFAULT_TEXTS["welcome"]
+
+os.unlink(tmp.name)
+print("TEXT EDITOR TESTS PASSED (API calls:", len(calls), ")")
