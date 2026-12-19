@@ -16,6 +16,8 @@ def fake_api(m, p=None, retries=3):
 bot.api = fake_api
 bot.seen_users.clear()
 bot.tracked_msgs.clear()
+bot.incoming_msgs.clear()
+bot.pending_broadcast.clear()
 
 # /start
 bot.handle_text({"chat": {"id": 1}, "text": "/start"})
@@ -111,6 +113,43 @@ n = len(calls)
 bot.handle_text({"chat": {"id": 77}, "text": "/users"})
 assert "Samajh nahi aaya" in [c for c in calls[n:] if c[0] == "sendMessage"
                          and c[1]["chat_id"] == 77][0][1]["text"]
+
+# private reply: user ki message ko reply karke sirf usi user ko jayega
+bot.incoming_msgs[5555] = 55
+n = len(calls)
+bot.handle_text({
+    "chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID, "first_name": "Owner"},
+    "text": "sirf tumhe bheja", "reply_to_message": {"message_id": 5555},
+})
+dms = [c for c in calls[n:] if c[0] == "sendMessage" and c[1]["chat_id"] == 55]
+assert dms and "sirf tumhe bheja" in dms[0][1]["text"]
+assert not [c for c in calls[n:] if c[0] == "editMessageText"]
+
+# non-owner private reply blocked
+n = len(calls)
+bot.handle_text({
+    "chat": {"id": 77}, "from": {"id": 77},
+    "text": "hack", "reply_to_message": {"message_id": 5555},
+})
+assert not [c for c in calls[n:] if c[0] == "sendMessage" and c[1]["chat_id"] == 55
+            and "hack" in c[1]["text"]]
+
+# broadcast: sab users ko message (force-reply flow)
+bot.seen_users.clear()
+bot.seen_users[11] = {"name": "U1", "username": "", "count": 1, "last": ""}
+bot.seen_users[22] = {"name": "U2", "username": "", "count": 2, "last": ""}
+n = len(calls)
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "/broadcast"})
+assert bot.OWNER_ID in bot.pending_broadcast
+bot.handle_text({"chat": {"id": bot.OWNER_ID}, "from": {"id": bot.OWNER_ID}, "text": "sabko message"})
+sent = [c for c in calls[n:] if c[0] == "sendMessage" and c[1]["chat_id"] in (11, 22)]
+assert len(sent) == 2 and all("sabko message" in c[1]["text"] for c in sent)
+assert any(c[0] == "sendMessage" and c[1]["chat_id"] == bot.OWNER_ID
+           and "Broadcast done" in c[1]["text"] for c in calls[n:])
+
+# non-owner broadcast blocked
+bot.handle_text({"chat": {"id": 55}, "from": {"id": 55}, "text": "/broadcast sabko"})
+assert "Samajh nahi aaya" in [c for c in calls if c[0] == "sendMessage" and c[1]["chat_id"] == 55][-1][1]["text"]
 
 # state cleanup (direct, /cancel hata diya gaya hai)
 bot.user_texts.pop(1, None)
