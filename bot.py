@@ -10,8 +10,13 @@ Setup:
     export TELEGRAM_BOT_TOKEN="123456:AA..."
     python3 bot.py
 
-Render/Web hosting ke liye ek chhota HTTP health server bhi PORT par chalaya
-jata hai (default 8000) taaki service "live" dikhe. Polling hi asli kaam karta hai.
+Render/Web hosting ke liye ek chhota HTTP server bhi PORT par chalaya jata hai:
+- GET  /            -> health check (Render ko "live" dikhane ke liye)
+- POST /webhook     -> Telegram updates (webhook mode)
+
+Webhook mode isliye ki free-tier sleep ke baad user ka message khud service ko
+wake karta hai (long polling me service sone par reply ghanto late ho jata tha).
+Webhook setup fail ho to polling fallback chal jata hai.
 """
 
 from __future__ import annotations
@@ -38,6 +43,12 @@ import text_editor as editor
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 API = f"https://api.telegram.org/bot{TOKEN}" if TOKEN else ""
 POLL_TIMEOUT = int(os.environ.get("POLL_TIMEOUT", "25"))
+# Webhook mode: Telegram seedha is URL par updates bhejta hai -> sleep ke baad
+# user ka message hi service ko wake karta hai (fast reply). "0" karne par polling.
+WEBHOOK_MODE = os.environ.get("WEBHOOK_MODE", "1") != "0"
+WEBHOOK_URL = os.environ.get(
+    "TELEGRAM_WEBHOOK_URL", "https://font-style-bot.onrender.com/webhook"
+).strip()
 PAGE_SIZE = 5
 # Owner ko har nayi message ki notification yahin jati hai
 OWNER_ID = int(os.environ.get("OWNER_CHAT_ID", "8607810430"))
@@ -790,13 +801,40 @@ def handle_update(update: dict):
 # Tiny HTTP health server (for Render / hosting providers)
 # ---------------------------------------------------------------------------
 class Health(BaseHTTPRequestHandler):
-    def do_GET(self):
-        body = b"ok"
-        self.send_response(200)
+    protocol_version = "HTTP/1.1"
+
+    def _reply(self, code, body=b"ok"):
+        self.send_response(code)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_GET(self):
+        self._reply(200)  # Render health check
+
+    def do_POST(self):
+        if self.path.split("?", 1)[0] != "/webhook":
+            self._reply(404, b"not found")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            update = json.loads((self.rfile.read(length) if length else b"{}").decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("webhook body parse failed: %s", exc)
+            self._reply(400, b"bad request")
+            return
+        # Telegram ko turant 200 — warna retry/backoff se reply aur late hota hai.
+        # Asli processing background me, taaki user ko jaldi jawab mile.
+        self._reply(200)
+        Thread(target=self._process, args=(update,), daemon=True).start()
+
+    @staticmethod
+    def _process(update):
+        try:
+            handle_update(update)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("webhook handle_update failed: %s", exc)
 
     def log_message(self, *_args):
         pass
@@ -815,26 +853,30 @@ def start_health_server():
 # ---------------------------------------------------------------------------
 # Main loop
 # ---------------------------------------------------------------------------
-def main():
-    if not TOKEN:
-        log.error("TELEGRAM_BOT_TOKEN env var missing. Bot nahi chal sakta.")
-        sys.exit(1)
-    me = api("getMe", retries=1)
-    if me.get("ok"):
-        log.info("Logged in as @%s", me["result"].get("username"))
-    else:
-        log.error("getMe failed: %s", me.get("description"))
-        sys.exit(1)
-
+def _startup_background():
+    """Slow one-time setup (Neon DB + command scopes) — pehla reply block nahi karta."""
     try:
         db.init()
         seen_users.update(db.get_users())
-        log.info("DB loaded: %d users, %d editors", len(seen_users), len(editor.get_editors()))
+        log.info(
+            "DB loaded: %d users, %d editors (background)",
+            len(seen_users), len(editor.get_editors()),
+        )
     except Exception as exc:  # noqa: BLE001
         log.warning("DB unavailable, local fallback: %s", exc)
+    try:
+        apply_command_scopes()
+        log.info("command scopes applied (background)")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("command scopes failed: %s", exc)
 
-    apply_command_scopes()
-    start_health_server()
+
+def _poll_loop():
+    me = api("getMe", retries=1)
+    if not me.get("ok"):
+        log.error("getMe failed: %s", me.get("description"))
+        sys.exit(1)
+    log.info("Logged in as @%s", me["result"].get("username"))
     log.info("Polling started...")
     offset = None
     while True:
@@ -845,6 +887,36 @@ def main():
                 handle_update(upd)
             except Exception as exc:  # noqa: BLE001
                 log.exception("handle_update failed: %s", exc)
+
+
+def main():
+    if not TOKEN:
+        log.error("TELEGRAM_BOT_TOKEN env var missing. Bot nahi chal sakta.")
+        sys.exit(1)
+
+    # Pehle health server: cold boot me Render ko jaldi 200 dikta hai.
+    # Slow DB/command-scope setup background me: pehla update turant process hota hai.
+    start_health_server()
+    Thread(target=_startup_background, daemon=True).start()
+
+    if WEBHOOK_MODE:
+        res = api(
+            "setWebhook",
+            {"url": WEBHOOK_URL, "drop_pending_updates": False},
+            retries=2,
+        )
+        if res.get("ok"):
+            log.info("Webhook live: %s", WEBHOOK_URL)
+            log.info("Waiting for updates (webhook mode, fast replies)...")
+            while True:
+                time.sleep(3600)
+        log.warning(
+            "Webhook setup failed (%s) — polling fallback",
+            res.get("description"),
+        )
+        api("deleteWebhook", {"drop_pending_updates": False}, retries=1)
+
+    _poll_loop()
 
 
 if __name__ == "__main__":
