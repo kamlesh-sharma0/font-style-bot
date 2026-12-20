@@ -7,6 +7,10 @@ Bold/Italic, Monospace, Small Caps, Upside Down, Circled, aur bhi bahut kuch.
 - **Naya token** chalega (purane panel/bot se koi lena-dena nahi).
 - **Zero dependencies** — sirf Python stdlib. Phone (TunTun) aur Render dono pe chalega.
 - Text sirf Unicode se badalta hai → kisi bhi app me copy-paste hota hai (image nahi).
+- **Fast replies:** deployed bot webhook mode me chalata hai (`/webhook`) — Render free
+  tier sleep ke baad bhi user ka message khud service ko wake karta hai. Webhook setup
+  fail ho to polling fallback. Local run me polling mode default se chal jata hai
+  (`WEBHOOK_MODE=0` karke force bhi kar sakte ho).
 
 ---
 
